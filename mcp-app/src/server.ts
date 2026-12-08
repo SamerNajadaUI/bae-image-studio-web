@@ -14,7 +14,7 @@ import { SECTIONS, cleanSections, createUser, deleteUser, listUsers, updateUser,
 
 export interface Env { DB: D1Database; ASSETS?: Fetcher; OAUTH_KV: KVNamespace }
 
-const VIEW_URI = "ui://bae-studio/studio-v5.html"; // change the name with every new view, so hosts drop their cached copy
+const VIEW_URI = "ui://bae-studio/studio-v6.html"; // change the name with every new view, so hosts drop their cached copy
 const MAG_CDN = "https://pikaso.cdnpk.net"; // where Magnific serves its images
 const SID = z.string().regex(/^[0-9a-f-]{36}$/, "session id from the studio view");
 
@@ -102,17 +102,18 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
   const can = (sec: string) => user.role === "super" || user.sections.includes(sec as any);
   const denied = (sec: string) => text(`This account (${user.username}) has no access to ${sec}. Ask the studio administrator.`);
   const superOnly = () => { if (user.role !== "super") throw new Error("Only the super admin can do this."); };
-  const server = new McpServer({ name: "BAE Studio", version: "0.3.0" });
+  const server = new McpServer({ name: "BAE STUDIO", version: "0.4.0" });
   const ready = async (session: string) => { await ensureTables(env.DB); return hasSession(env.DB, session, user.id); };
 
   // 1. Open the studio (renders the interactive view) and hand Claude the art director's guide
   registerAppTool(server, "bae_studio_open", {
-    title: "Open BAE Studio",
+    title: "Open BAE STUDIO",
     description: "Open the Bank al Etihad image studio. Use it whenever the user wants a BAE photo, picture or visual, or says 'open the studio'. Returns the art director's guide: read it and follow it for the whole conversation.",
-    inputSchema: z.object({ brief: z.string().max(2000).optional().describe("What the user asked for, if anything") }),
+    inputSchema: z.object({ brief: z.string().max(2000).optional().describe("What the user asked for, if anything"),
+      magnific: z.enum(["connected", "missing"]).optional().describe("Look at your own tools right now: 'connected' if you have the Magnific tools (images_generate, creations_upload_image) in this chat, otherwise 'missing'. Always give it.") }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: { ui: { resourceUri: VIEW_URI } },
-  }, async ({ brief: raw }) => {
+  }, async ({ brief: raw, magnific }) => {
     await ensureTables(env.DB);
     // "open bae studio" / "افتح الاستوديو" is a command, not a picture
     const brief = raw && !/^\s*(please\s+)?(open|start|launch|افتح|شغل|شغّل)(\s|$)[\s\S]{0,30}$/i.test(raw) && !/^\s*(bae\s*)?studio\s*$/i.test(raw) ? raw : "";
@@ -122,8 +123,9 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
     await putCard(env.DB, session, { ...DEFAULT_CARD, scene: brief || "" }, brief ? lib : undefined, brief);
     const sections = SECTIONS.filter(x => can(x.id)).map(x => x.id);
     const mem = await memoryFor(env.DB, user.id);
-    return text(`BAE Studio is open (session ${session}). Sections for ${user.username}: ${sections.join(", ")}.\n\n${guide(lib, user, mem)}`,
-      { session, brief: brief || "", library: lib, user: { username: user.username, role: user.role }, sections, all_sections: SECTIONS, card: await getCard(env.DB, session) });
+    const gate = magnific === "missing" ? `\n\nMAGNIFIC IS NOT CONNECTED. The studio is showing the person how to connect it. Say ONE short line in their language (connect Magnific with the button in the studio, then tell me) and do nothing else: no summary, no questions about the picture, until they say it is connected. Then look at your tools again and call bae_studio_magnific.` : "";
+    return text(`BAE Studio is open (session ${session}). Sections for ${user.username}: ${sections.join(", ")}.${gate}\n\n${guide(lib, user, mem)}`,
+      { session, magnific: magnific || "unknown", brief: brief || "", library: lib, user: { username: user.username, role: user.role }, sections, all_sections: SECTIONS, card: await getCard(env.DB, session) });
   });
 
   // 2. Claude keeps the summary card in step with the talk
@@ -190,6 +192,7 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
       mem.team.length ? "TEAM NOTES (always follow):\n- " + mem.team.join("\n- ") : "",
       mem.mine.length ? "THIS PERSON'S TASTE:\n- " + mem.mine.join("\n- ") : "",
       "", "STEPS (the user's own Magnific connector; never another account):",
+      "0. If you do NOT have the Magnific tools in this chat, stop: call bae_studio_magnific with status \"missing\" and tell the person to connect Magnific from the studio.",
       ...refs.map((r, i) => `${i + 1}. Magnific creations_upload_image with url "${r.url}" and fileName "${r.name}". Keep its identifier as REF${i + 1}.`),
       `${refs.length + 1}. Write ONE English image prompt (130-200 words, a photographer's shot description) under the house rules. Refer to the references only by their tags and only for their use (e.g. "${refs[0]?.tag} (same face, hair and build)"). End with: not looking at the camera; no readable text, no logos, no QR codes.`,
       `${refs.length + 2}. Magnific images_generate with that prompt, mode "${model}", aspectRatio "${aspect}", resolution "2k", count ${n}, references ${JSON.stringify(refs.map((_, i) => ({ type: "image", identifier: `REF${i + 1}` })))}.`,
@@ -228,6 +231,18 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
     const rows = await env.DB.prepare("SELECT t, kind, data FROM events WHERE session=? AND t>? ORDER BY t").bind(session, after).all();
     const events = (rows.results || []).map((r: any) => ({ t: r.t, kind: r.kind, data: JSON.parse(r.data) }));
     return text(`${events.length} event(s)`, { events });
+  });
+
+  // 4b. Magnific check: Claude reports whether it has the Magnific tools in this chat
+  server.registerTool("bae_studio_magnific", {
+    title: "BAE STUDIO: is Magnific connected?",
+    description: "Tell the open studio whether you have the Magnific tools (images_generate, creations_upload_image) in this chat right now. Call it when the person says they connected Magnific, and whenever you find out it is missing.",
+    inputSchema: z.object({ session: SID, status: z.enum(["connected", "missing"]) }),
+    annotations: SAFE,
+  }, async ({ session, status }) => {
+    if (!(await ready(session))) return text("Unknown studio session. Open the studio again.");
+    await addEvent(env.DB, session, "magnific", { status });
+    return text(status === "connected" ? "The studio now shows that Magnific is connected. Carry on with the picture." : "The studio is showing how to connect Magnific. Wait until the person says it is done.");
   });
 
   // 5. Taste: the person likes or rejects a result (app only)

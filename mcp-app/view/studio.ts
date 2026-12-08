@@ -25,6 +25,7 @@ const S = {
 
 // ---------------- words (English / Arabic)
 const AR: Record<string, string> = {
+  g_h: "خطوة وحدة قبل: وصّل Magnific", g_p: "الصور بتنعمل على حساب Magnific تبعك. وصّله مرة وحدة وبيفتح الاستوديو.", g_1: "اكبس «وصّل Magnific» وسجّل دخول بحساب Magnific تبعك.", g_2: "ارجع لهون وشغّل Magnific بهاي المحادثة من زر +.", g_3: "اكبس «وصّلته».", g_c: "وصّل Magnific", g_d: "وصّلته", g_chk: "عم نتأكد…", g_no: "لسا مش ظاهر بهاي المحادثة. شغّله من زر + وجرّب مرة ثانية.", g_ok: "Magnific موصول. يلا نبلّش.", g_open: "إذا ما انفتح، روح على الإعدادات ← Connectors وأضف Magnific.",
   full: "ملء الشاشة", h1a: "صور بتشبه البنك.", h1b: "معمولة بعناية.", howwork: "كيف بدك أشتغل معك؟", guided: "خذني خطوة بخطوة", expert: "بعرف شغلي",
   more: "أدوات ثانية", back: "← الاستوديو", makepic: "اعمل صورة", talk1: "احكي معي بالمحادثة تحت.", talk2: "قول شو بدك بكلامك. أنا بعبّي هالملخص وإحنا بنحكي، وفيك تكبس على أي سطر وتختار بنفسك.",
   summary: "الملخص", people: "الأشخاص", lookrefs: "الألوان والإضاءة من صور البنك", onloc: "برّا", studio: "ستوديو", create: "اعمل الصورة", pictures: "الصور", done: "تم",
@@ -36,6 +37,7 @@ const AR: Record<string, string> = {
   r_grade: "الألوان", r_light: "الإضاءة", r_angle: "الزاوية", r_style: "الستايل", r_composition: "التكوين", r_place: "المكان", all: "الكل",
 };
 const EN: Record<string, string> = {
+  g_chk: "Checking…", g_no: "Not in this chat yet. Turn it on from the + button and try again.", g_ok: "Magnific is connected. Let's start.", g_open: "If nothing opened, go to Settings → Connectors and add Magnific.",
   onloc: "On location", studio: "Studio",
   lead_b: "Make a picture", lead_s: "Tell me what you need, in your own words. I ask, you choose, I make it.", soon: "Coming to Claude soon", admin_s: "Accounts, sections, the library and team notes",
   scene: "Scene", place: "Place", camera: "Camera", light: "Light", colours: "Colours", style: "Style", notyet: "Not yet: talk to me below",
@@ -62,8 +64,11 @@ function lang() {
 function theme() { const t = S.theme || S.hostTheme; document.documentElement.dataset.theme = t; $("theme").textContent = t === "dark" ? "☾" : "☼"; }
 
 // ---------------- views
+let gate = false;
 function show(v: "home" | "photo" | "admin") {
-  for (const k of ["home", "photo", "admin"]) $("v-" + k).hidden = k !== v;
+  $("v-gate").hidden = !gate;
+  for (const k of ["home", "photo", "admin"]) $("v-" + k).hidden = gate || k !== v;
+  if (gate) return;
   if (v === "admin") loadAdmin(); window.scrollTo(0, 0);
 }
 function drawHome() {
@@ -267,6 +272,7 @@ async function poll() {
     for (const e of ((r.structuredContent as any)?.events || []) as any[]) {
       S.after = Math.max(S.after, e.t);
       if (e.kind === "card") { if ($("v-photo").hidden && S.sections.includes("photography")) show("photo"); if (!S.edit) takeCard(e.data.card); else S.card = e.data.card; if (e.data.say) say(e.data.say); }
+      if (e.kind === "magnific") takeMagnific(e.data.status);
       if (e.kind === "status") { S.busy = true; say(T("waiting")); }
       if (e.kind === "result") { S.results.unshift(e.data); S.busy = false; say(e.data.images.length ? T("donepic") : T("problem"), e.data.images.length ? "ok" : "warn"); }
     }
@@ -360,9 +366,31 @@ $("full").addEventListener("click", async () => { try { const r: any = await app
 app.ontoolresult = r => {
   const sc = r.structuredContent as any; if (!sc?.session) return;
   S.session = sc.session; S.lib = sc.library; S.user = sc.user; S.sections = sc.sections || []; S.all = sc.all_sections || []; S.card = sc.card || {};
+  gate = sc.magnific === "missing";
   drawHome(); drawPhoto(); lang(); context(); poll();
-  if (sc.brief && S.sections.includes("photography")) show("photo");
+  show(sc.brief && S.sections.includes("photography") ? "photo" : "home");
 };
+// ---------------- Magnific gate: nothing goes on until the person's own Magnific is connected in this chat
+const gSay = (t: string, kind = "") => { const el = $("gStatus"); el.textContent = t; el.className = "status " + kind; };
+function magnificLink() {
+  const h = (app.getHostVersion()?.name || "").toLowerCase();
+  return /openai|chatgpt/.test(h) ? "https://chatgpt.com/plugins/plugin_asdk_app_6a1f227d5a848191ae3317c66947b440"
+    : "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Magnific&connectorUrl=https%3A%2F%2Fmcp.magnific.com";
+}
+$("gConnect").addEventListener("click", async () => {
+  try { const r: any = await app.openLink({ url: magnificLink() }); if (r?.isError) gSay(T("g_open"), "warn"); } catch { gSay(T("g_open"), "warn"); }
+});
+$("gDone").addEventListener("click", async () => {
+  gSay(T("g_chk"));
+  const msg = S.lang === "ar"
+    ? `وصّلت Magnific. (BAE Studio session ${S.session}: look at your tools again and call bae_studio_magnific with connected or missing.)`
+    : `I connected Magnific. (BAE Studio session ${S.session}: look at your tools again and call bae_studio_magnific with connected or missing.)`;
+  try { await app.sendMessage({ role: "user", content: [{ type: "text", text: msg }] }); poll(); } catch (err: any) { gSay(String(err?.message || err), "warn"); }
+});
+function takeMagnific(status: string) {
+  if (status === "connected") { if (gate) { gate = false; show("home"); say(T("g_ok"), "ok"); } }
+  else { if (!gate) { gate = true; show("home"); } gSay(T("g_no"), "warn"); }
+}
 let mode = "inline";
 const safe = (c?: McpUiHostContext) => {
   if ((c as any)?.displayMode) mode = (c as any).displayMode;

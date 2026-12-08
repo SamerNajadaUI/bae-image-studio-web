@@ -39,10 +39,16 @@ const site = {
     }
     if (url.pathname === "/") {
       const n = await userCount(env.DB);
-      return html(page("BAE Studio for Claude", `<div class="mark"><b>●</b> Studio</div><h1>BAE Studio for Claude</h1>
-<p>In Claude: Customize → Connectors → Add custom connector. Paste this address and choose OAuth (automatic):</p>
-<p><code style="user-select:all;background:#ECE8DF;padding:6px 10px;border-radius:8px;display:inline-block">${esc(origin)}/mcp</code></p>
-<p>Connect Magnific with your own Magnific account too. Then ask Claude: <b>Open BAE Studio</b>.</p>
+      const add = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=" + encodeURIComponent("BAE STUDIO") + "&connectorUrl=" + encodeURIComponent(origin + "/mcp");
+      const mag = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Magnific&connectorUrl=https%3A%2F%2Fmcp.magnific.com";
+      const btn = "display:inline-block;padding:14px 26px;border-radius:999px;background:#C13A23;color:#fff;text-decoration:none;font-size:17px";
+      return html(page("BAE STUDIO", `<div class="mark"><b>●</b> Studio</div><h1>BAE STUDIO</h1>
+<p><b>1.</b> Add the studio to Claude. The name and the address are filled in for you: press Add, then Connect, and sign in with the username and password you were given.</p>
+<p><a href="${add}" target="_blank" rel="noopener" style="${btn}">Add BAE STUDIO to Claude</a></p>
+<p><b>2.</b> Connect your own Magnific account (the pictures are made on it). The studio checks this when it opens.</p>
+<p><a href="${mag}" target="_blank" rel="noopener">Add Magnific to Claude</a></p>
+<p><b>3.</b> In a chat, turn both on from the + button and write: <b>Open BAE STUDIO</b>.</p>
+<p style="margin-top:28px;color:#6b6a72">ChatGPT (Business or Enterprise, Developer mode): Settings → Apps → Create, name <b>BAE STUDIO</b>, address <code style="user-select:all">${esc(origin)}/mcp</code>, sign-in OAuth.</p>
 ${n === 0 ? `<p><a href="/setup">First time: create the admin account</a></p>` : `<p><a href="/reset">Forgot the admin password?</a></p>`}`));
     }
     return new Response("Not found", { status: 404 });

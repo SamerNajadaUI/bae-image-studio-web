@@ -119,6 +119,10 @@ input[type=text],input[type=password],textarea.f{font-size:15px;background:var(-
 @media (max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:600px){.sum li,.sum li.ed{grid-template-columns:1fr auto}.sum li>.val,.sum li>span,.sum li .edbox{grid-column:1/-1;grid-row:2}.lead{padding:22px}.tgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.gate{display:grid;place-items:start center;padding-top:clamp(16px,6vh,64px)}
+.gcard{max-width:560px;width:100%;box-sizing:border-box;padding:clamp(22px,4vw,34px);border-radius:24px;background:var(--white);box-shadow:var(--shadow);display:grid;gap:14px}
+.gcard h1{margin:0;font-weight:400;font-size:clamp(24px,3.2vw,32px)}.gcard p{margin:0;line-height:1.5;color:var(--ink-med)}
+.gcard ol{margin:0;padding-inline-start:22px;display:grid;gap:8px;line-height:1.5}.gcard .grow{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
 </style></head>
 <body>
 <div class="glow" aria-hidden="true"></div>
@@ -131,6 +135,20 @@ input[type=text],input[type=password],textarea.f{font-size:15px;background:var(-
   <button class="ghost" id="full" type="button" data-t="full">Full screen</button>
  </div>
 </header>
+
+<main id="v-gate" class="wrap gate" hidden>
+ <div class="gcard" role="alert">
+  <h1 data-t="g_h">One step first: connect Magnific</h1>
+  <p data-t="g_p">The pictures are made on your own Magnific account. Connect it once, and the studio opens.</p>
+  <ol>
+   <li data-t="g_1">Press «Connect Magnific» and sign in to your Magnific account.</li>
+   <li data-t="g_2">Back here, turn Magnific on in this chat from the + button.</li>
+   <li data-t="g_3">Press «I connected it».</li>
+  </ol>
+  <div class="grow"><button class="btn" id="gConnect" type="button" data-t="g_c">Connect Magnific</button><button class="ghost" id="gDone" type="button" data-t="g_d">I connected it</button></div>
+  <p class="status" id="gStatus" aria-live="polite"></p>
+ </div>
+</main>
 
 <main id="v-home" class="home">
  <h1 data-t="h1a">Pictures that look like the bank.<span data-t="h1b">Made with care.</span></h1>
