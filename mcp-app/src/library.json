@@ -1,0 +1,15 @@
+{
+ "note": "Proof of concept: one character and one outfit from the BAE Studio library. The full library moves to R2 after the proof passes.",
+ "characters": [
+  {"id": "sara", "name": "Sara", "file": "lib/characters/sara.jpg",
+   "desc": "Young Jordanian woman, character sheet of the BAE Studio library. Keep her face, hair and build exactly as on the sheet."}
+ ],
+ "outfits": [
+  {"id": "of_01", "name": "Rust shirt, cream trousers", "for": "Women", "file": "lib/outfits/of_01.jpg",
+   "desc": "rust-orange oversized linen shirt with rolled sleeves, tied at the waist; cream wide-leg pleated linen trousers; tan top-handle leather bag"}
+ ],
+ "models": [
+  {"id": "seedream-5-5", "name": "Seedream 5.5", "note": "BAE default for photography, 2k"},
+  {"id": "imagen-nano-banana-2-flash", "name": "Nano Banana 2", "note": "Google Nano Banana 2 (Magnific mode slug imagen-nano-banana-2-flash)"}
+ ]
+}
