@@ -9,11 +9,12 @@ import { z } from "zod";
 import RULES from "./rules.json";
 import VIEW_HTML from "../dist/studio.html";
 import { library, adminLibrary } from "./lib";
+import { complete, type Card } from "./card";
 import { SECTIONS, cleanSections, createUser, deleteUser, listUsers, updateUser, type User } from "./auth";
 
 export interface Env { DB: D1Database; ASSETS?: Fetcher; OAUTH_KV: KVNamespace }
 
-const VIEW_URI = "ui://bae-studio/studio.html";
+const VIEW_URI = "ui://bae-studio/studio-v5.html"; // change the name with every new view, so hosts drop their cached copy
 const MAG_CDN = "https://pikaso.cdnpk.net"; // where Magnific serves its images
 const SID = z.string().regex(/^[0-9a-f-]{36}$/, "session id from the studio view");
 
@@ -41,11 +42,11 @@ const text = (t: string, structured?: Record<string, unknown>) => ({ content: [{
 const SAFE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 // The shot card: what the picture will be. Claude fills it while talking; the view edits it by taps.
-const Person = z.object({ character: z.string().max(40).describe("character id from the library"), outfit: z.string().max(40).optional().describe("outfit id, or empty to let the brand rules dress them"), action: z.string().max(300).optional() });
-const Ref = z.object({ id: z.string().max(20).describe("BAE reference photo id, e.g. br06"), role: z.enum(["grade", "light", "angle", "composition", "place", "style"]) });
+const Person = z.object({ who: z.enum(["man", "woman", "boy", "girl", "elder"]).optional().describe("who this person is; always give it"), character: z.string().max(40).optional().describe("character id from the library; leave empty and the studio picks one of the right kind"), outfit: z.string().max(40).optional().describe("outfit id, or empty to let the brand rules dress them"), action: z.string().max(300).optional() });
+const Ref = z.object({ id: z.string().max(20).describe("BAE reference photo id, e.g. br06"), role: z.enum(["grade", "light", "both", "angle", "composition", "place", "style"]) });
 const CardIn = {
   scene: z.string().max(1500).optional().describe("the moment in one or two English sentences"),
-  people: z.array(Person).max(6).optional().describe("exactly the people asked for, each from the character library"),
+  people: z.array(Person).max(6).optional().describe("exactly the people asked for, one entry per person, in the order the user said them"),
   place: z.string().max(400).optional(), camera: z.string().max(200).optional().describe("camera angle name from the list, or free words"),
   light: z.string().max(300).optional(), colours: z.string().max(300).optional(), style: z.string().max(300).optional(),
   refs: z.array(Ref).max(4).optional().describe("BAE reference photos and what each gives"),
@@ -53,16 +54,15 @@ const CardIn = {
   count: z.number().int().min(1).max(8).optional(), model: z.enum(["seedream-5-5", "imagen-nano-banana-2-flash"]).optional(),
   ready: z.boolean().optional().describe("true when the card is complete and the person can press Create"),
 };
-type Card = { scene?: string; people?: { character: string; outfit?: string; action?: string }[]; place?: string; camera?: string; light?: string; colours?: string; style?: string;
-  refs?: { id: string; role: string }[]; setting?: string; aspect?: string; count?: number; model?: string; ready?: boolean; level?: string; lang?: string };
 const DEFAULT_CARD: Card = { people: [], refs: [], setting: "location", aspect: "16:9", count: 1, model: "seedream-5-5", ready: false };
 async function getCard(db: D1Database, session: string): Promise<Card> {
   const r: any = await db.prepare("SELECT data FROM studio_card WHERE session=?").bind(session).first();
   return r ? JSON.parse(r.data) : { ...DEFAULT_CARD };
 }
-async function putCard(db: D1Database, session: string, patch: Partial<Card>) {
-  const c = { ...(await getCard(db, session)) } as any;
+async function putCard(db: D1Database, session: string, patch: Partial<Card>, L?: any, words?: string) {
+  let c = { ...(await getCard(db, session)) } as any;
   for (const [k, v] of Object.entries(patch)) if (v !== undefined) c[k] = v;
+  if (L) c = complete(c, L, words);
   await db.prepare("INSERT OR REPLACE INTO studio_card (session,data,t) VALUES (?,?,?)").bind(session, JSON.stringify(c), Date.now()).run();
   return c as Card;
 }
@@ -70,6 +70,7 @@ async function putCard(db: D1Database, session: string, patch: Partial<Card>) {
 const ROLE_USE: Record<string, string> = {
   composition: "COMPOSITION only: the framing, where each subject sits and the empty space. Do not copy its people, faces, clothes or brands.",
   angle: "CAMERA ANGLE only: camera height, direction and lens feel. Copy nothing else.",
+  both: "COLOUR GRADING AND LIGHT only: palette, contrast, tonal mood, light direction, quality and warmth. Do not copy its people, place, objects or framing.",
   grade: "COLOUR GRADING only: palette, contrast and tonal mood. Do not copy its people, place or objects.",
   light: "LIGHT only: direction, softness and time of day. Copy nothing else.",
   place: "LOCATION only: the kind of place, its architecture and materials. Do not copy the people or brands.",
@@ -81,7 +82,8 @@ function guide(L: any, user: User, mem: { team: string[]; mine: string[] }) {
 HOW TO WORK
 - Talk like a helpful colleague in THEIR language (usually Jordanian Arabic, sometimes English): plain words, short sentences, no jargon. Some people are not technical.
 - Guided level: one short question per turn, offer 2-4 choices. Expert level: trade terms, go straight to a complete card.
-- After EVERY turn where the picture changes, call bae_studio_update with the session id and the changed card fields (people, place, camera, light, colours, refs, setting, aspect, count). The studio summary updates from it. Set ready=true when the card is complete; then tell them to press "Create picture" in the studio (or say "make it" here).
+- On the FIRST message, at once, call bae_studio_update with one entry in people for EVERY person they mentioned ("بنت وشب" = a woman and a man), each with who (man/woman/boy/girl), plus the scene in English. You may leave character and outfit empty: the studio picks a fitting library character and outfit for each person and fills camera, light, colours and size with the house defaults. Never tell them to pick the people themselves; say the summary is filled and every line has Edit.
+- After EVERY turn where the picture changes, call bae_studio_update with the changed card fields (people, place, camera, light, colours, refs, setting, aspect, count). Set ready=true once the people and scene are clear; then tell them to press "Create picture" in the studio (or say "make it" here).
 - When they ask you to make it, call bae_studio_brief_pack with the session id and follow its steps.
 - Never write the final image prompt in the chat; bae_studio_brief_pack tells you how.
 ${RULES.BANK}
@@ -110,12 +112,14 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
     inputSchema: z.object({ brief: z.string().max(2000).optional().describe("What the user asked for, if anything") }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: { ui: { resourceUri: VIEW_URI } },
-  }, async ({ brief }) => {
+  }, async ({ brief: raw }) => {
     await ensureTables(env.DB);
+    // "open bae studio" / "افتح الاستوديو" is a command, not a picture
+    const brief = raw && !/^\s*(please\s+)?(open|start|launch|افتح|شغل|شغّل)(\s|$)[\s\S]{0,30}$/i.test(raw) && !/^\s*(bae\s*)?studio\s*$/i.test(raw) ? raw : "";
     const session = crypto.randomUUID();
     await env.DB.prepare("INSERT INTO studio_sessions (id,uid,created) VALUES (?,?,?)").bind(session, user.id, Date.now()).run();
-    await putCard(env.DB, session, { ...DEFAULT_CARD, scene: brief || "" });
     const lib = await library(env, origin);
+    await putCard(env.DB, session, { ...DEFAULT_CARD, scene: brief || "" }, brief ? lib : undefined, brief);
     const sections = SECTIONS.filter(x => can(x.id)).map(x => x.id);
     const mem = await memoryFor(env.DB, user.id);
     return text(`BAE Studio is open (session ${session}). Sections for ${user.username}: ${sections.join(", ")}.\n\n${guide(lib, user, mem)}`,
@@ -131,7 +135,7 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
   }, async ({ session, say, ...patch }) => {
     if (!can("photography")) return denied("Photography");
     if (!(await ready(session))) return text("Unknown or expired studio session. Ask the user to open the studio again.");
-    const card = await putCard(env.DB, session, patch as Card);
+    const card = await putCard(env.DB, session, patch as Card, await library(env, origin));
     await addEvent(env.DB, session, "card", { card, say: say || "" });
     return text("The studio summary is updated." + (card.ready ? " It is ready: the user can press Create picture." : ""));
   });
@@ -143,7 +147,7 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
     _meta: { ui: { visibility: ["app"] } },
   }, async ({ session, ...patch }) => {
     if (!(await ready(session))) return text("unknown session", { card: null });
-    return text("ok", { card: await putCard(env.DB, session, patch as Card) });
+    return text("ok", { card: await putCard(env.DB, session, patch as Card, await library(env, origin)) });
   });
 
   // 4. Everything for one picture, built from the card (model only)
@@ -157,14 +161,15 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
     if (!(await ready(session))) return text("Unknown or expired studio session. Ask the user to open the studio again.");
     const c = await getCard(env.DB, session); const L = await library(env, origin);
     const people = (c.people || []).map(p => ({ p, ch: L.characters.find(x => x.id === p.character), of: p.outfit ? L.outfits.find(x => x.id === p.outfit) : undefined }));
-    if (!people.length || people.some(x => !x.ch)) return text("The summary has no person from the library yet. Agree the people with the user and call bae_studio_update first.");
+    if (!people.length) return text("The summary has nobody in it yet. Agree the people with the user and call bae_studio_update first.");
     await addEvent(env.DB, session, "status", { step: "writing", text: "Claude is writing the prompt" });
     const refs: { tag: string; url: string; use: string; name: string }[] = [];
     const add = (url: string, use: string, name: string) => { refs.push({ tag: `@img${refs.length + 1}`, url, use, name }); return `@img${refs.length}`; };
     const lines = people.map(({ p, ch, of }, i) => {
-      const t1 = add(ch!.url, `PERSON ${i + 1}: face, hair, age and build of ${ch!.name} exactly as on this character sheet`, `bae-${ch!.id}.jpg`);
+      const W: Record<string, string> = { man: "a young Jordanian man", woman: "a young Jordanian woman", boy: "a Jordanian boy", girl: "a Jordanian girl", elder: "an elderly Jordanian man" };
+      const t1 = ch ? add(ch.url, `PERSON ${i + 1}: face, hair, age and build of ${ch.name} exactly as on this character sheet`, `bae-${ch.id}.jpg`) : "";
       const t2 = of ? add(of.url, `CLOTHES of person ${i + 1}: garments only, as on this outfit sheet; never the sheet itself`, `bae-${of.id}.jpg`) : "";
-      return `Person ${i + 1}: ${ch!.name} (${t1})${of ? `, wearing exactly the outfit of ${t2} (${of.name}: ${of.desc})` : ", dressed by the brand rules"}${p.action ? `, ${p.action}` : ""}.`;
+      return `Person ${i + 1}: ${ch ? `${ch.name} (${t1})` : `${W[p.who || "woman"]} (an invented face, no reference)`}${of ? `, wearing exactly the outfit of ${t2} (${of.name}: ${of.desc})` : ", dressed by the brand rules"}${p.action ? `, ${p.action}` : ""}.`;
     });
     for (const r of c.refs || []) { const R = L.refs.find(x => x.id === r.id); if (R) add(R.url, ROLE_USE[r.role] || ROLE_USE.style, `bae-${R.id}.jpg`); }
     if (c.setting === "studio") L.studio_refs.forEach((u, i) => add(u, "STUDIO LOOK: the warm cream studio wall, light and finish. Do not copy any person or object.", `bae-studio-${i + 1}.jpg`));
@@ -175,7 +180,8 @@ export function createServer(env: Env, origin: string, user: User): McpServer {
       "BAE STUDIO · ONE PICTURE. Follow every step. Do not ask the user anything unless a step fails.",
       "", "THE SCENE: " + (c.scene || "(see people and place)"), ...lines,
       c.place ? "PLACE: " + c.place : "", shot ? `CAMERA: ${shot.name} (${shot.desc})` : c.camera ? "CAMERA: " + c.camera : "",
-      c.light ? "LIGHT: " + c.light : "", c.colours ? "COLOURS: " + c.colours : "", c.style ? "STYLE: " + c.style : "",
+      c.light && !(c.refs || []).some(r => r.role === "light" || r.role === "both") ? "LIGHT: " + c.light : "",
+      c.colours && !(c.refs || []).some(r => r.role === "grade" || r.role === "both") ? "COLOURS: " + c.colours : "", c.style ? "STYLE: " + c.style : "",
       "", "REFERENCES (send in this order; each is used ONLY for what is written):", ...refs.map(r => `${r.tag}: ${r.use}`),
       "", "HOUSE RULES (the prompt obeys all of them):",
       RULES.BANK, RULES.JO_CANDID, RULES.CLIENT_RULES, RULES.COMPOSITION_RULE, RULES.STORY_RULE, c.setting === "studio" ? RULES.STUDIO_RULE : RULES.LOCATION_BG,

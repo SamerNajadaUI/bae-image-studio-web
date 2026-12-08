@@ -13,8 +13,11 @@ const refs = grab("BREFS").map(([id, , d]) => { cp(`${id}.jpg`, `refs/${id}.jpg`
 for (const s of ["st_minimal_01", "st_minimal_02"]) { cp(`${s}.jpg`, `refs/${s}.jpg`); cp(`${s}_t.jpg`, `refs/${s}_t.jpg`); }
 const shots = grab("AT_SHOTS").map(([name, d]) => ({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), name, desc: d }));
 const CH = { sara: ["Sara", "women"], lina: ["Lina", "women"], omar: ["Omar", "men"], wissam: ["Wissam", "men"] };
-const characters = Object.entries(CH).map(([id, [name, cat]]) => { cp(`ch_${id}.jpg`, `characters/${id}.jpg`);
-  return { id, name, cat, look: "", file: `lib/characters/${id}.jpg`, thumb: `lib/characters/${id}_t.jpg` }; });
+// The team's character sheets (from the studio's character library), with their descriptions
+for (const f of fs.readdirSync(path.join(out, "characters"))) fs.unlinkSync(path.join(out, "characters", f));
+const characters = JSON.parse(fs.readFileSync("scripts/characters.json", "utf8")).map(c => {
+  for (const s of ["", "_t"]) fs.copyFileSync(`chars-src/${c.id}${s}.jpg`, path.join(out, "characters", `${c.id}${s}.jpg`));
+  return { ...c, file: `lib/characters/${c.id}.jpg`, thumb: `lib/characters/${c.id}_t.jpg` }; });
 const models = [{ id: "seedream-5-5", name: "Seedream 5.5", note: "BAE default for photography, 2k" },
   { id: "imagen-nano-banana-2-flash", name: "Nano Banana 2", note: "Google Nano Banana 2" }];
 fs.writeFileSync("src/library.json", JSON.stringify({ characters, outfits, refs, studio_refs: ["lib/refs/st_minimal_01.jpg", "lib/refs/st_minimal_02.jpg"], shots, models }, null, 1));

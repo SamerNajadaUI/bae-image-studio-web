@@ -1,0 +1,15 @@
+[
+ {"id":"ali","name":"Ali / علي","cat":"men","look":"man in his 30s, short dark textured hair swept back, trimmed dark stubble beard, grey-green eyes, medium slim build"},
+ {"id":"sara","name":"Sara / سارة","cat":"women","look":"woman in her early 20s, long wavy dark brown hair, hazel eyes, slim build"},
+ {"id":"elderly","name":"Elderly / الختيار","cat":"elderly men","look":"man, about 70, short thinning grey hair, grey moustache with light grey stubble, brown eyes, average build"},
+ {"id":"oun","name":"Oun / عون","cat":"boys","look":"boy, approx. 14, short tousled brown hair, brown eyes, slim build"},
+ {"id":"leen","name":"Leen / لين","cat":"girls","look":"girl, about 7 years old, long wavy brown hair, brown eyes, slim build"},
+ {"id":"morad","name":"Morad / مراد","cat":"men","look":"man, approx. 50, short dark salt-and-pepper hair, full graying beard and mustache, brown eyes, medium stocky build"},
+ {"id":"tareq","name":"Tareq / طارق","cat":"men","look":"man around 45-50, short dark hair greying at the temples, swept back, salt-and-pepper beard and mustache, brown eyes, lean average build"},
+ {"id":"sami","name":"Sami / سامي","cat":"men","look":"man, late 20s, dark swept-back wavy hair, short dark stubble beard, brown eyes, slim build"},
+ {"id":"mizo","name":"Mizo / ميزو","cat":"men","look":"man, late 20s, short dark brushed-back hair, stubble and mustache, brown eyes, lean athletic build"},
+ {"id":"salma","name":"Salma / سلمى","cat":"women","look":"woman, early 30s, shoulder-length dark brown wavy hair with lighter brown highlights, brown eyes, slim build"},
+ {"id":"mira","name":"Mira / ميرا","cat":"women","look":"woman, about 20, long dark brown wavy hair pulled back, dark brown eyes, slim build"},
+ {"id":"hala","name":"Hala / حلا","cat":"women","look":"woman, mid-40s, long dark wavy hair, brown eyes, slim build"},
+ {"id":"dina","name":"Dina / دينا","cat":"women","look":"woman, mid-30s, shoulder-length wavy auburn hair, hazel-green eyes, slim build"}
+]

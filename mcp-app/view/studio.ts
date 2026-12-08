@@ -6,7 +6,7 @@ import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextpro
 type Item = { id: string; name: string; cat: string; desc: string; url: string; thumb: string; builtin?: boolean };
 type Ref = { id: string; desc: string; url: string };
 type Lib = { characters: Item[]; outfits: Item[]; refs: Ref[]; shots: { id: string; name: string; desc: string }[]; models: { id: string; name: string }[] };
-type Card = { scene?: string; people?: { character: string; outfit?: string; action?: string }[]; place?: string; camera?: string; light?: string; colours?: string; style?: string;
+type Card = { scene?: string; people?: { who?: string; character?: string; outfit?: string; action?: string }[]; place?: string; camera?: string; light?: string; colours?: string; style?: string;
   refs?: { id: string; role: string }[]; setting?: string; aspect?: string; count?: number; model?: string; ready?: boolean };
 type Sec = { id: string; name: string };
 
@@ -20,7 +20,7 @@ const S = {
   lang: (localStorage.getItem("bae_mcp_lang") || (navigator.language?.startsWith("ar") ? "ar" : "en")) as "ar" | "en",
   level: (localStorage.getItem("bae_mcp_level") || "guided") as "guided" | "expert",
   theme: localStorage.getItem("bae_mcp_theme") || "", hostTheme: "light", libKind: "character",
-  pick: null as null | { tab: string; person?: number; role?: string },
+  pick: null as null | { tab: string; person?: number; role?: string }, edit: "", flash: new Set<string>(),
 };
 
 // ---------------- words (English / Arabic)
@@ -36,6 +36,7 @@ const AR: Record<string, string> = {
   r_grade: "الألوان", r_light: "الإضاءة", r_angle: "الزاوية", r_style: "الستايل", r_composition: "التكوين", r_place: "المكان", all: "الكل",
 };
 const EN: Record<string, string> = {
+  onloc: "On location", studio: "Studio",
   lead_b: "Make a picture", lead_s: "Tell me what you need, in your own words. I ask, you choose, I make it.", soon: "Coming to Claude soon", admin_s: "Accounts, sections, the library and team notes",
   scene: "Scene", place: "Place", camera: "Camera", light: "Light", colours: "Colours", style: "Style", notyet: "Not yet: talk to me below",
   choose: "Choose", edit: "Edit", add: "+ Add a person", person: "Person", outfit: "Clothes", byrules: "by the brand rules", chars: "Characters", outfits: "Outfits", angles: "Camera angles", brefs: "BAE photos",
@@ -81,65 +82,103 @@ function drawHome() {
 const L = () => S.lib!;
 const ch = (id?: string) => L().characters.find(c => c.id === id);
 const of = (id?: string) => L().outfits.find(o => o.id === id);
+type Who = "man" | "woman" | "boy" | "girl" | "elder";
+const WHO: Record<Who, [string, string]> = { man: ["Man", "شب"], woman: ["Woman", "صبية"], boy: ["Boy", "ولد"], girl: ["Girl", "بنت صغيرة"], elder: ["Elderly man", "ختيار"] };
+const CH_CAT: Record<Who, string[]> = { man: ["men"], woman: ["women"], boy: ["boys", "kids"], girl: ["girls", "kids"], elder: ["elderly men", "elderly"] };
+const OF_CAT: Record<Who, string> = { man: "men", woman: "women", boy: "boys", girl: "girls", elder: "men" };
+const whoName = (w?: string) => (WHO[(w || "woman") as Who] || WHO.woman)[S.lang === "ar" ? 1 : 0];
+const W = (en: string, ar: string) => S.lang === "ar" ? ar : en;
+// "Woman", or "Woman 1" / "Woman 2" when there are two of a kind
+function label(i: number) {
+  const pp = S.card.people || [], w = (pp[i] as any)?.who || "woman";
+  const same = pp.filter((p: any) => (p.who || "woman") === w); if (same.length < 2) return whoName(w);
+  return `${whoName(w)} ${pp.slice(0, i + 1).filter((p: any) => (p.who || "woman") === w).length}`;
+}
+const put = (id: string, html: string) => { const el = $(id); if ((el as any)._h !== html) { (el as any)._h = html; el.innerHTML = html; } };
+const btn = (k: string, text: string) => `<button class="mini" type="button" data-ed="${k}">${esc(text)}</button>`;
+function row(k: string, name: string, val: string, acts: string, opt: { img?: string; sub?: boolean; empty?: boolean } = {}) {
+  if (S.edit === k) {
+    const cur = k === "scene" || k === "place" || k === "camera" || k === "light" || k === "colours" ? (S.card as any)[k] || "" : "";
+    return `<li class="ed" data-k="${k}"><b>${esc(name)}</b><div class="edbox"><textarea id="edtext" dir="auto">${esc(cur)}</textarea>
+      <div class="acts" style="justify-content:flex-start"><button class="btn" type="button" data-save="${k}" style="min-height:40px;padding:8px 18px;font-size:14px">${esc(W("Save", "احفظ"))}</button><button class="ghost" type="button" data-cancel>${esc(W("Cancel", "إلغاء"))}</button></div></div></li>`;
+  }
+  const changed = S.flash.has(k) ? " chg" : "";
+  return `<li class="${opt.sub ? "sub" : ""}${opt.empty ? " empty" : ""}${changed}" data-k="${k}"><b>${esc(name)}</b><div class="val">${opt.img ? `<img src="${esc(opt.img)}" alt="">` : ""}<span dir="auto">${esc(val)}</span></div><div class="acts">${acts}</div></li>`;
+}
 function drawPhoto() {
   if (!S.lib) return;
-  const c = S.card, rows: [string, string, string][] = [["scene", c.scene || "", "edit"], ["place", c.place || "", "edit"], ["camera", c.camera || "", "choose"], ["light", c.light || "", ""], ["colours", c.colours || "", ""]];
-  $("sum").innerHTML = rows.filter(([k, v]) => v || k === "scene" || k === "camera").map(([k, v, act]) => {
-    const changed = (S.prev as any)[k] !== undefined && (S.prev as any)[k] !== v ? " chg" : "";
-    return `<li class="${v ? "" : "empty"}${changed}"><b>${esc(T(k))}</b><span dir="auto">${esc(v || T("notyet"))}</span>${act ? `<button class="mini" type="button" data-row="${k}">${esc(T(act))}</button>` : "<i></i>"}</li>`;
-  }).join("");
-  const ppl = c.people || [];
-  $("people").innerHTML = ppl.map((p, i) => {
+  const c = S.card, rows: string[] = [], pp = c.people || [];
+  rows.push(row("scene", T("scene"), c.scene || T("notyet"), btn("scene", T("edit")), { empty: !c.scene }));
+  pp.forEach((p: any, i) => {
     const a = ch(p.character), o = of(p.outfit);
-    return `<div class="person"><button class="ph" type="button" data-pp="${i}" data-tab="characters"><img src="${esc(a?.thumb || "")}" alt="">${esc(T("person"))}</button>
-      <button class="ph" type="button" data-pp="${i}" data-tab="outfits">${o ? `<img src="${esc(o.thumb)}" alt="">` : `<img alt="">`}${esc(T("outfit"))}</button>
-      <span class="nm" dir="auto">${esc(a?.name || p.character)} · ${esc(o?.name || T("byrules"))}</span>
-      <button class="x" type="button" data-rmp="${i}" aria-label="Remove">×</button></div>`;
-  }).join("") + `<button class="addp" type="button" data-pp="${ppl.length}" data-tab="characters">${esc(T("add"))}</button>`;
-  $("refs").innerHTML = (c.refs || []).map((r, i) => { const R = L().refs.find(x => x.id === r.id);
-    return `<div class="ref"><img src="${esc(R?.url || "")}" alt=""><small>${esc(T("r_" + r.role))}</small><button class="x" type="button" data-rmr="${i}" aria-label="Remove">×</button></div>`; }).join("")
-    + ((c.refs || []).length < 4 ? `<button class="ghost" type="button" data-pp="-1" data-tab="refs">${esc(T("addref"))}</button>` : "");
+    rows.push(row(`p${i}`, label(i), a ? a.name : W("A new face (no library sheet)", "وجه جديد (مش من المكتبة)"),
+      btn(`p${i}`, T("edit")) + `<button class="mini" type="button" data-rmp="${i}" aria-label="${esc(W("Remove", "شيل"))}">×</button>`, { img: a?.thumb }));
+    rows.push(row(`o${i}`, `${W("Clothes", "لبس")} · ${label(i)}`, o ? o.name : T("byrules"), btn(`o${i}`, T("edit")), { img: o?.thumb, sub: true }));
+  });
+  rows.push(row("place", T("place"), c.place || W("From the scene", "حسب المشهد"), btn("place", T("edit")), { empty: !c.place }));
+  rows.push(row("camera", W("Camera angle", "زاوية الكاميرا"), c.camera || "", btn("camera", W("Choose", "اختار")) + btn("camera_t", W("Write", "اكتب"))));
+  const refOf = (role: string) => (c.refs || []).find(r => r.role === role || r.role === "both");
+  for (const [k, role, name] of [["colours", "grade", W("Colour grade", "تدرّج الألوان")], ["light", "light", W("Lighting", "الإضاءة")]] as const) {
+    const R = refOf(role), Rp = R && L().refs.find(x => x.id === R.id);
+    rows.push(row(k, name, Rp ? W(`BAE photo ${Rp.id}`, `صورة ${Rp.id}`) + (R!.role === "both" ? W(" · colours + light", " · ألوان وإضاءة") : "") : (c as any)[k] || "",
+      btn(k, T("edit")) + btn(`${k}_ref`, W("Take from a photo", "خذ من صورة")) + (R ? `<button class="mini" type="button" data-rmref="${role}" aria-label="${esc(W("Remove photo", "شيل الصورة"))}">×</button>` : ""), { img: Rp?.url }));
+  }
   const A = ["16:9", "9:16", "1:1", "4:5", "3:4", "4:3", "3:2", "21:9"];
-  ($("aspect") as unknown as HTMLSelectElement).innerHTML = A.map(a => `<option${a === (c.aspect || "16:9") ? " selected" : ""}>${a}</option>`).join("");
-  $("count").innerHTML = [1, 2, 4, 8].map(n => `<button type="button" data-n="${n}" aria-pressed="${(c.count || 1) === n}">${n}</button>`).join("");
-  ($("model") as unknown as HTMLSelectElement).innerHTML = L().models.map(m => `<option value="${m.id}"${m.id === (c.model || "seedream-5-5") ? " selected" : ""}>${esc(m.name)}</option>`).join("");
-  $("setting").querySelectorAll<HTMLElement>("[data-set]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.set === (c.setting || "location"))));
-  ($("create") as HTMLButtonElement).disabled = S.busy || !S.session || !ppl.length || !c.scene;
-  $("results").innerHTML = (S.busy ? `<div class="skel" aria-label="${esc(T("waiting"))}"></div>` : "") + (S.results.length ? S.results.map((r, i) => r.images.length
+  rows.push(`<li data-k="aspect"><b>${esc(W("Size", "المقاس"))}</b><div class="val"><select id="aspect" aria-label="Size">${A.map(x => `<option${x === (c.aspect || "16:9") ? " selected" : ""}>${x}</option>`).join("")}</select></div><i></i></li>`);
+  rows.push(`<li data-k="count"><b>${esc(W("How many", "كم صورة"))}</b><div class="val"><div class="seg" role="group" aria-label="How many">${[1, 2, 4, 8].map(n => `<button type="button" data-n="${n}" aria-pressed="${(c.count || 1) === n}">${n}</button>`).join("")}</div></div><i></i></li>`);
+  rows.push(`<li data-k="where"><b>${esc(W("Where", "وين"))}</b><div class="val"><div class="seg" role="group" aria-label="Setting"><button type="button" data-set="location" aria-pressed="${(c.setting || "location") === "location"}">${esc(T("onloc"))}</button><button type="button" data-set="studio" aria-pressed="${c.setting === "studio"}">${esc(T("studio"))}</button></div></div><i></i></li>`);
+  rows.push(`<li data-k="model"><b>${esc(W("Model", "الموديل"))}</b><div class="val"><select id="model" aria-label="Model">${L().models.map(m => `<option value="${m.id}"${m.id === (c.model || "seedream-5-5") ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select></div><i></i></li>`);
+  put("sum", rows.join(""));
+  put("addrow", `<span>${esc(W("Add a person:", "أضف شخص:"))}</span>` + (["woman", "man", "girl", "boy", "elder"] as Who[]).map(w => `<button class="ghost" type="button" data-add="${w}">+ ${esc(whoName(w))}</button>`).join(""));
+  ($("create") as HTMLButtonElement).disabled = S.busy || !S.session || !pp.length;
+  put("results", (S.busy ? `<div class="skel" aria-label="${esc(T("waiting"))}"></div>` : "") + (S.results.length ? S.results.map((r, i) => r.images.length
     ? r.images.map((im: any) => `<figure><img src="${esc(im.preview_url || im.url)}" alt="" loading="lazy"><figcaption>${esc(r.model)} · <a href="${esc(im.url)}" data-link>${esc(T("fullsize"))}</a>
       <button class="ghost" type="button" data-fb="liked" data-i="${i}">${esc(T("keep"))}</button><button class="ghost" type="button" data-fb="rejected" data-i="${i}">${esc(T("notright"))}</button></figcaption></figure>`).join("")
-    : `<p class="err">${esc(r.note || T("problem"))}</p>`).join("") : (S.busy ? "" : `<p class="empty-res">${esc(T("nores"))}</p>`));
-  S.prev = JSON.parse(JSON.stringify(c));
+    : `<p class="err">${esc(r.note || T("problem"))}</p>`).join("") : (S.busy ? "" : `<p class="empty-res">${esc(T("nores"))}</p>`)));
+  if (S.edit) { const ta = document.getElementById("edtext") as HTMLTextAreaElement | null; if (ta && document.activeElement !== ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
 }
+// which lines changed between two cards, so they flash once
+function diff(a: Card, b: Card) {
+  const out = new Set<string>(); for (const k of ["scene", "place", "camera", "light", "colours"]) if ((a as any)[k] !== (b as any)[k]) out.add(k);
+  const pa: any[] = a.people || [], pb: any[] = b.people || [];
+  pb.forEach((p, i) => { if (p.character !== pa[i]?.character) out.add("p" + i); if (p.outfit !== pa[i]?.outfit) out.add("o" + i); });
+  if (JSON.stringify(a.refs || []) !== JSON.stringify(b.refs || [])) { out.add("colours"); out.add("light"); }
+  return out;
+}
+function takeCard(c: Card) { if (!c) return; S.flash = diff(S.card, c); S.card = c; drawPhoto(); setTimeout(() => { S.flash.clear(); }, 1300); }
 function say(t: string, kind = "") { const el = $("status"); el.textContent = t; el.className = "status " + kind; }
 
 async function setCard(patch: Partial<Card> & Record<string, unknown>, tell = true) {
   Object.assign(S.card, patch); drawPhoto();
-  try { const r = await app.callServerTool({ name: "bae_studio_set", arguments: { session: S.session, ...patch } }); const c = (r.structuredContent as any)?.card; if (c) { S.card = c; drawPhoto(); } } catch { /* keep the local copy */ }
+  try { const r = await app.callServerTool({ name: "bae_studio_set", arguments: { session: S.session, ...patch } }); const c = (r.structuredContent as any)?.card; if (c) takeCard(c); } catch { /* keep the local copy */ }
   if (tell) context();
 }
 function context() {
   if (!S.session) return;
   const c = S.card;
-  const words = `BAE Studio (session ${S.session}). The person changed the summary in the studio. Summary now: scene "${c.scene || ""}"; people ${(c.people || []).map(p => `${ch(p.character)?.name || p.character} in ${of(p.outfit)?.name || "brand-rule clothes"}`).join(", ") || "none"}; camera ${c.camera || "-"}; references ${(c.refs || []).map(r => r.id + "=" + r.role).join(", ") || "-"}; size ${c.aspect || "16:9"}; count ${c.count || 1}; ${c.setting || "location"}; level ${S.level}; language ${S.lang}.`;
+  const words = `BAE Studio (session ${S.session}). The person changed the summary in the studio. Summary now: scene "${c.scene || ""}"; people ${(c.people || []).map((p: any, i) => `${label(i)}: ${ch(p.character)?.name || "new face"} in ${of(p.outfit)?.name || "brand-rule clothes"}`).join("; ") || "none"}; place ${c.place || "-"}; camera ${c.camera || "-"}; light ${c.light || "-"}; colours ${c.colours || "-"}; references ${(c.refs || []).map(r => r.id + "=" + r.role).join(", ") || "-"}; size ${c.aspect || "16:9"}; count ${c.count || 1}; ${c.setting || "location"}. Keep these choices unless the person asks to change them.`;
   app.updateModelContext({ content: [{ type: "text", text: words }], structuredContent: { bae_studio: { session: S.session, card: c, level: S.level, lang: S.lang } } }).catch(() => {});
 }
 
-// ---------------- picker sheet
-function openPick(tab: string, person?: number) { S.pick = { tab, person, role: "grade" }; drawPick(); $("sheet").hidden = false; ($("sheetx") as HTMLElement).focus(); }
+// ---------------- picker sheet: one person's face, one person's clothes, the camera, or a BAE photo
+function openPick(tab: string, person?: number, role?: string) { S.pick = { tab, person, role: role || "grade" }; drawPick(); $("sheet").hidden = false; ($("sheetx") as HTMLElement).focus(); }
 function closePick() { S.pick = null; $("sheet").hidden = true; }
 function drawPick() {
   const P = S.pick; if (!P || !S.lib) return;
-  const tabs = P.person === -1 ? [["refs", T("brefs"), L().refs.length]] : [["characters", T("chars"), L().characters.length], ["outfits", T("outfits"), L().outfits.length], ["angles", T("angles"), L().shots.length]];
+  const p: any = (S.card.people || [])[P.person ?? -1], who = (p?.who || "woman") as Who;
+  const tabs = P.tab === "refs" ? [] : P.tab === "angles" ? [] : [["characters", T("chars"), L().characters.length], ["outfits", T("outfits"), L().outfits.length]];
   $("tabs").innerHTML = tabs.map(([k, n, c]) => `<button type="button" data-ptab="${k}" aria-pressed="${P.tab === k}">${esc(n)} <em>${c}</em></button>`).join("");
-  $("sheeth").textContent = P.person === -1 ? T("lookrefs") : P.tab === "angles" ? T("camera") : `${T("person")} ${(P.person ?? 0) + 1}`;
+  $("sheeth").textContent = P.tab === "refs" ? (P.role === "light" ? W("Take the light from a BAE photo", "خذ الإضاءة من صورة للبنك") : W("Take the colours from a BAE photo", "خذ الألوان من صورة للبنك"))
+    : P.tab === "angles" ? W("Camera angle", "زاوية الكاميرا") : P.person !== undefined ? label(P.person) : "";
   $("roles").hidden = P.tab !== "refs";
-  $("roles").innerHTML = ["grade", "light", "angle", "style", "composition", "place"].map(r => `<button class="ghost" type="button" data-role="${r}" aria-pressed="${P.role === r}" style="${P.role === r ? "background:var(--ink);color:var(--orange-light)" : ""}">${esc(T("r_" + r))}</button>`).join("");
-  const p = (S.card.people || [])[P.person ?? -1];
+  $("roles").innerHTML = ([["grade", W("Colours only", "الألوان بس")], ["light", W("Light only", "الإضاءة بس")], ["both", W("Colours + light", "الألوان والإضاءة")]] as const)
+    .map(([r, n]) => `<button class="ghost" type="button" data-role="${r}" aria-pressed="${P.role === r}" style="${P.role === r ? "background:var(--ink);color:var(--orange-light)" : ""}">${esc(n)}</button>`).join("");
+  // matching kind first, then everything else
+  const first = <X extends { cat: string }>(list: X[], ok: (x: X) => boolean) => [...list.filter(ok), ...list.filter(x => !ok(x))];
   let html = "";
-  if (P.tab === "characters") html = L().characters.map(c => `<button class="tile${p?.character === c.id ? " on" : ""}" type="button" data-pc="${esc(c.id)}"><img src="${esc(c.thumb)}" alt="" loading="lazy"><span dir="auto">${esc(c.name)}</span><small>${esc(c.cat)}</small></button>`).join("");
+  if (P.tab === "characters") html = first(L().characters, c => CH_CAT[who].includes((c.cat || "").toLowerCase())).map(c => `<button class="tile${p?.character === c.id ? " on" : ""}" type="button" data-pc="${esc(c.id)}"><img src="${esc(c.thumb)}" alt="" loading="lazy"><span dir="auto">${esc(c.name)}</span><small>${esc(c.cat)}</small></button>`).join("");
   if (P.tab === "outfits") html = `<button class="tile txt${p && !p.outfit ? " on" : ""}" type="button" data-po=""><span>${esc(T("byrules"))}</span><small>—</small></button>` +
-    L().outfits.map(o => `<button class="tile${p?.outfit === o.id ? " on" : ""}" type="button" data-po="${esc(o.id)}"><img src="${esc(o.thumb)}" alt="" loading="lazy"><span>${esc(o.name)}</span><small>${esc(o.cat)}</small></button>`).join("");
+    first(L().outfits, o => (o.cat || "").toLowerCase() === OF_CAT[who]).map(o => `<button class="tile${p?.outfit === o.id ? " on" : ""}" type="button" data-po="${esc(o.id)}"><img src="${esc(o.thumb)}" alt="" loading="lazy"><span>${esc(o.name)}</span><small>${esc(o.cat)}</small></button>`).join("");
   if (P.tab === "angles") html = L().shots.map(s => `<button class="tile txt${S.card.camera === s.name ? " on" : ""}" type="button" data-pa="${esc(s.name)}"><span>${esc(s.name)}</span><small>${esc(s.desc)}</small></button>`).join("");
   if (P.tab === "refs") html = L().refs.map(r => `<button class="tile${(S.card.refs || []).some(x => x.id === r.id) ? " on" : ""}" type="button" data-pr="${esc(r.id)}"><img src="${esc(r.url)}" alt="" loading="lazy"><small style="padding:10px 12px">${esc(r.desc)}</small></button>`).join("");
   $("tgrid").innerHTML = html;
@@ -149,43 +188,66 @@ $("sheet").addEventListener("click", e => {
   if (t === $("sheet") || t.closest("#sheetx")) return closePick();
   const tab = t.closest("[data-ptab]") as HTMLElement | null; if (tab) { P.tab = tab.dataset.ptab!; return drawPick(); }
   const role = t.closest("[data-role]") as HTMLElement | null; if (role) { P.role = role.dataset.role!; return drawPick(); }
-  const people = [...(S.card.people || [])]; const i = P.person ?? 0;
+  const people: any[] = [...(S.card.people || [])]; const i = P.person ?? 0;
   const c = t.closest("[data-pc]") as HTMLElement | null;
-  if (c) { people[i] = { ...(people[i] || {}), character: c.dataset.pc! }; setCard({ people }); P.tab = "outfits"; return drawPick(); }
+  if (c) { people[i] = { ...(people[i] || {}), character: c.dataset.pc! }; setCard({ people }); return closePick(); }
   const o = t.closest("[data-po]") as HTMLElement | null;
-  if (o && people[i]) { people[i] = { ...people[i], outfit: o.dataset.po || undefined }; setCard({ people }); return closePick(); }
+  if (o && people[i]) { people[i] = { ...people[i], outfit: o.dataset.po || "" }; setCard({ people }); return closePick(); }
   const a = t.closest("[data-pa]") as HTMLElement | null; if (a) { setCard({ camera: a.dataset.pa }); return closePick(); }
   const r = t.closest("[data-pr]") as HTMLElement | null;
-  if (r) { const refs = (S.card.refs || []).filter(x => x.id !== r.dataset.pr); if (refs.length === (S.card.refs || []).length) refs.push({ id: r.dataset.pr!, role: P.role || "grade" }); setCard({ refs: refs.slice(0, 4) }); return closePick(); }
+  if (r) { // one photo per job: colours, light, or both
+    const role = P.role || "grade";
+    const refs = (S.card.refs || []).filter(x => !(role === "both" || x.role === "both" || x.role === role) && x.id !== r.dataset.pr);
+    refs.push({ id: r.dataset.pr!, role }); setCard({ refs: refs.slice(0, 4) }); return closePick();
+  }
 });
-addEventListener("keydown", e => { if (e.key === "Escape" && S.pick) closePick(); });
+addEventListener("keydown", e => {
+  if (e.key === "Escape") { if (S.pick) closePick(); else if (S.edit) { S.edit = ""; drawPhoto(); } }
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && S.edit) (document.querySelector("[data-save]") as HTMLElement | null)?.click();
+});
 
 // ---------------- clicks on the page
 document.addEventListener("click", async e => {
   const t = e.target as HTMLElement;
+  if (t.closest("#sheet")) return;
   const open = t.closest("[data-open]") as HTMLElement | null;
   if (open) { const id = open.dataset.open!; if (id === "admin") show("admin"); else if (id === "photography") { show("photo"); drawPhoto(); } return; }
   if (t.closest("[data-go]")) return show("home");
   const lg = t.closest("[data-lang]") as HTMLElement | null; if (lg) { S.lang = lg.dataset.lang as any; localStorage.setItem("bae_mcp_lang", S.lang); lang(); drawHome(); drawPhoto(); context(); return; }
   const lv = t.closest("[data-level]") as HTMLElement | null; if (lv) { S.level = lv.dataset.level as any; localStorage.setItem("bae_mcp_level", S.level); lang(); context(); return; }
-  const pp = t.closest("[data-pp]") as HTMLElement | null; if (pp && !t.closest("#sheet")) return openPick(pp.dataset.tab!, +pp.dataset.pp!);
+  const ed = t.closest("[data-ed]") as HTMLElement | null;
+  if (ed) { const k = ed.dataset.ed!;
+    if (/^p\d+$/.test(k)) return openPick("characters", +k.slice(1));
+    if (/^o\d+$/.test(k)) return openPick("outfits", +k.slice(1));
+    if (k === "camera") return openPick("angles");
+    if (k === "colours_ref") return openPick("refs", undefined, "grade");
+    if (k === "light_ref") return openPick("refs", undefined, "light");
+    S.edit = k === "camera_t" ? "camera" : k; drawPhoto(); return; }
+  const sv = t.closest("[data-save]") as HTMLElement | null;
+  if (sv) { const k = sv.dataset.save!, v = (document.getElementById("edtext") as HTMLTextAreaElement).value.trim(); S.edit = "";
+    const patch: any = { [k]: v };
+    if (k === "colours" || k === "light") patch.refs = (S.card.refs || []).filter(r => !(r.role === "both" || r.role === (k === "colours" ? "grade" : "light"))); // words replace the photo
+    return setCard(patch); }
+  if (t.closest("[data-cancel]")) { S.edit = ""; return drawPhoto(); }
+  const add = t.closest("[data-add]") as HTMLElement | null;
+  if (add) { const people: any[] = [...(S.card.people || []), { who: add.dataset.add }]; return setCard({ people: people.slice(0, 6) }); }
   const rmp = t.closest("[data-rmp]") as HTMLElement | null; if (rmp) { const people = [...(S.card.people || [])]; people.splice(+rmp.dataset.rmp!, 1); return setCard({ people }); }
-  const rmr = t.closest("[data-rmr]") as HTMLElement | null; if (rmr) { const refs = [...(S.card.refs || [])]; refs.splice(+rmr.dataset.rmr!, 1); return setCard({ refs }); }
-  const row = t.closest("[data-row]") as HTMLElement | null;
-  if (row) { const k = row.dataset.row!; if (k === "camera") return openPick("angles", 0);
-    const v = prompt(T(k), (S.card as any)[k] || ""); if (v !== null) setCard({ [k]: v.trim() } as any); return; }
+  const rr = t.closest("[data-rmref]") as HTMLElement | null;
+  if (rr) { const role = rr.dataset.rmref!; return setCard({ refs: (S.card.refs || []).flatMap(r => r.role === role ? [] : r.role === "both" ? [{ id: r.id, role: role === "grade" ? "light" : "grade" }] : [r]) }); }
   const n = t.closest("[data-n]") as HTMLElement | null; if (n) return setCard({ count: +n.dataset.n! });
   const st = t.closest("[data-set]") as HTMLElement | null; if (st) return setCard({ setting: st.dataset.set });
   const a = t.closest("a[data-link]") as HTMLAnchorElement | null;
   if (a) { e.preventDefault(); try { await app.openLink({ url: a.href }); } catch { /* host refused */ } return; }
   const fb = t.closest("[data-fb]") as HTMLElement | null;
   if (fb) { const r = S.results[+fb.dataset.i!]; const verdict = fb.dataset.fb!;
-    const why = verdict === "rejected" ? (prompt(S.lang === "ar" ? "شو المش مزبوط؟ (بيساعد بالصورة الجاية)" : "What is not right? (it helps the next picture)") || "") : "";
-    await app.callServerTool({ name: "bae_studio_feedback", arguments: { verdict, why, prompt: r?.prompt || "" } }).catch(() => {});
-    say(verdict === "liked" ? (S.lang === "ar" ? "انحفظ: رح أتذكر إنها عجبتك." : "Saved: the studio will remember you liked this.") : (S.lang === "ar" ? "انحفظ: رح أتجنب هاد المرة الجاية." : "Saved: the studio will avoid this next time."), "ok"); }
+    await app.callServerTool({ name: "bae_studio_feedback", arguments: { verdict, why: "", prompt: r?.prompt || "" } }).catch(() => {});
+    say(verdict === "liked" ? W("Saved: the studio will remember you liked this.", "انحفظ: رح أتذكر إنها عجبتك.") : W("Saved. Tell me in the chat what was not right, and I will fix it.", "انحفظ. احكيلي بالشات شو المش مزبوط وبزبطها."), "ok"); }
 });
-$("aspect").addEventListener("change", e => setCard({ aspect: (e.target as HTMLSelectElement).value }));
-$("model").addEventListener("change", e => setCard({ model: (e.target as HTMLSelectElement).value }));
+document.addEventListener("change", e => {
+  const t = e.target as HTMLElement;
+  if (t.id === "aspect") setCard({ aspect: (t as unknown as HTMLSelectElement).value });
+  if (t.id === "model") setCard({ model: (t as unknown as HTMLSelectElement).value });
+});
 $("theme").addEventListener("click", () => { S.theme = (S.theme || S.hostTheme) === "dark" ? "light" : "dark"; localStorage.setItem("bae_mcp_theme", S.theme); theme(); });
 
 // ---------------- Create: one message to the host's model, then wait for the result board
@@ -204,7 +266,7 @@ async function poll() {
     const r = await app.callServerTool({ name: "bae_studio_poll", arguments: { session: S.session, after: S.after } });
     for (const e of ((r.structuredContent as any)?.events || []) as any[]) {
       S.after = Math.max(S.after, e.t);
-      if (e.kind === "card") { S.card = e.data.card; if (e.data.say) say(e.data.say); }
+      if (e.kind === "card") { if ($("v-photo").hidden && S.sections.includes("photography")) show("photo"); if (!S.edit) takeCard(e.data.card); else S.card = e.data.card; if (e.data.say) say(e.data.say); }
       if (e.kind === "status") { S.busy = true; say(T("waiting")); }
       if (e.kind === "result") { S.results.unshift(e.data); S.busy = false; say(e.data.images.length ? T("donepic") : T("problem"), e.data.images.length ? "ok" : "warn"); }
     }
@@ -294,14 +356,21 @@ $("libfile").addEventListener("change", async e => {
 
 // ---------------- connect to the host
 $("home").addEventListener("click", () => show("home"));
-$("full").addEventListener("click", async () => { try { await app.requestDisplayMode({ mode: "fullscreen" }); } catch { /* not offered */ } });
+$("full").addEventListener("click", async () => { try { const r: any = await app.requestDisplayMode({ mode: "fullscreen" }); mode = r?.mode || mode; safe(app.getHostContext()); } catch { /* not offered */ } });
 app.ontoolresult = r => {
   const sc = r.structuredContent as any; if (!sc?.session) return;
   S.session = sc.session; S.lib = sc.library; S.user = sc.user; S.sections = sc.sections || []; S.all = sc.all_sections || []; S.card = sc.card || {};
   drawHome(); drawPhoto(); lang(); context(); poll();
   if (sc.brief && S.sections.includes("photography")) show("photo");
 };
-const safe = (c?: McpUiHostContext) => { const b = (c as any)?.safeAreaInsets?.bottom; if (typeof b === "number") document.body.style.setProperty("--safe-bottom", Math.max(120, b + 24) + "px"); };
+let mode = "inline";
+const safe = (c?: McpUiHostContext) => {
+  if ((c as any)?.displayMode) mode = (c as any).displayMode;
+  const b = (c as any)?.safeAreaInsets?.bottom; const st = document.body.style;
+  // Room under the content for the host's chat box: only in full screen, and never more than 160 px.
+  const gap = mode === "fullscreen" && typeof b === "number" ? Math.min(160, Math.max(0, b) + 16) : 0;
+  st.setProperty("--safe-bottom", Math.max(32, gap) + "px"); st.setProperty("--sheet-gap", gap + "px");
+};
 app.onhostcontextchanged = (c: McpUiHostContext) => { if (c.theme) { S.hostTheme = c.theme; theme(); } safe(c); };
 app.onerror = console.error;
 lang(); theme();
