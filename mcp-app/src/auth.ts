@@ -102,3 +102,17 @@ export function setupPage(error?: string, done?: boolean) {
 ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
 <button>Create the admin account</button></form>`);
 }
+
+// Forgotten password: the super admin sets a new one with the setup code kept in Cloudflare.
+export async function superAdmins(db: D1Database) { const r = await db.prepare("SELECT id, username FROM users WHERE role='super' ORDER BY created").all(); return (r.results || []) as { id: string; username: string }[]; }
+export function resetPage(error?: string, doneUser?: string) {
+  if (doneUser) return page("Password changed", `<div class="mark"><b>●</b> Studio</div><h1>Your new password is saved</h1><p>Your username is <b>${esc(doneUser)}</b>. Sign in with it and the new password in Claude or ChatGPT.</p>`);
+  return page("Forgot the password", `<div class="mark"><b>●</b> Studio</div>
+<h1>Set a new admin password</h1>
+<p>This needs the setup code saved in Cloudflare as <code>SETUP_CODE</code>. If you forgot it too, put a new value there first (this Worker → Settings → Variables and secrets → SETUP_CODE → Edit), then come back.</p>
+<form method="post" style="display:grid;gap:14px">
+<label>Setup code<input name="code" type="password" required autocomplete="off"></label>
+<label>New password (10 characters or more)<input name="password" type="password" autocomplete="new-password" required minlength="10"></label>
+${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
+<button>Save the new password</button></form>`);
+}

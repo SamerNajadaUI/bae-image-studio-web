@@ -3,7 +3,7 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createServer, ensureTables, type Env } from "./server";
 import { verify, serveCustom } from "./lib";
-import { checkLogin, createUser, ensureUserTables, getUser, page, setupPage, signInPage, userCount, esc, SECTIONS } from "./auth";
+import { resetPage, superAdmins, updateUser, checkLogin, createUser, ensureUserTables, getUser, page, setupPage, signInPage, userCount, esc, SECTIONS } from "./auth";
 
 const SCOPE = "studio";
 const providers = new Map<string, OAuthProvider<Env>>();
@@ -27,6 +27,7 @@ const site = {
     await ensureUserTables(env.DB);
     if (url.pathname === "/authorize") return authorize(req, env);
     if (url.pathname === "/setup") return setup(req, env);
+    if (url.pathname === "/reset") return reset(req, env);
     if (url.pathname.startsWith("/lib/")) {
       // library pictures: only with a valid signed link (made by the studio, six hours)
       const file = url.pathname.slice(1);
@@ -42,7 +43,7 @@ const site = {
 <p>In Claude: Customize → Connectors → Add custom connector. Paste this address and choose OAuth (automatic):</p>
 <p><code style="user-select:all;background:#ECE8DF;padding:6px 10px;border-radius:8px;display:inline-block">${esc(origin)}/mcp</code></p>
 <p>Connect Magnific with your own Magnific account too. Then ask Claude: <b>Open BAE Studio</b>.</p>
-${n === 0 ? `<p><a href="/setup">First time: create the admin account</a></p>` : ""}`));
+${n === 0 ? `<p><a href="/setup">First time: create the admin account</a></p>` : `<p><a href="/reset">Forgot the admin password?</a></p>`}`));
     }
     return new Response("Not found", { status: 404 });
   },
@@ -85,6 +86,19 @@ async function setup(req: Request, env: Env & { SETUP_CODE?: string }) {
   try { await createUser(env.DB, String(f.get("username") || ""), String(f.get("password") || ""), "super", SECTIONS.map(s => s.id)); }
   catch (e: any) { return html(setupPage(e.message || "Could not create the account."), 400); }
   return html(setupPage(undefined, true));
+}
+async function reset(req: Request, env: Env & { SETUP_CODE?: string }) {
+  if (!env.SETUP_CODE || env.SETUP_CODE.length < 8)
+    return html(page("BAE Studio", `<h1>Setup code missing</h1><p>In Cloudflare: this Worker → Settings → Variables and secrets → Add. Type <b>Secret</b>, name <code>SETUP_CODE</code>, any value of 8+ characters you choose. Save, then open this page again.</p>`), 503);
+  if (req.method !== "POST") return html(resetPage());
+  const f = await req.formData(); const code = String(f.get("code") || "");
+  const a = new TextEncoder().encode(code), b = new TextEncoder().encode(env.SETUP_CODE);
+  let d = a.length ^ b.length; for (let i = 0; i < b.length; i++) d |= (a[i] || 0) ^ b[i];
+  if (d) { await new Promise(r => setTimeout(r, 1500)); return html(resetPage("That setup code is not right."), 401); }
+  const admins = await superAdmins(env.DB); if (!admins.length) return html(resetPage("No admin account yet. Use the setup page."), 404);
+  try { await updateUser(env.DB, admins[0].id, { password: String(f.get("password") || "") }); }
+  catch (e: any) { return html(resetPage(e.message || "Could not save it."), 400); }
+  return html(resetPage(undefined, admins[0].username));
 }
 const html = (s: string, status = 200) => new Response(s, { status, headers: { "content-type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" } });
 
