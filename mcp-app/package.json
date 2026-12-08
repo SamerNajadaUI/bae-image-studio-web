@@ -10,11 +10,13 @@
  },
  "license": "UNLICENSED",
  "dependencies": {
+  "@cloudflare/workers-oauth-provider": "^1.4.0",
   "@modelcontextprotocol/ext-apps": "^2.1.0",
   "@modelcontextprotocol/server": "^2.0.0",
   "zod": "^4.6.7"
  },
  "devDependencies": {
+  "@cloudflare/workers-types": "^5.20261207.1",
   "esbuild": "^0.28.2",
   "typescript": "^7.0.2",
   "wrangler": "^4.171.1"

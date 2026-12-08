@@ -1,36 +1,103 @@
+// BAE Studio for Claude: one Worker that is both the sign-in server (OAuth 2.1) and the MCP App.
+import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createServer, ensureTables, type Env } from "./server";
+import { checkLogin, createUser, ensureUserTables, getUser, page, setupPage, signInPage, userCount, esc, SECTIONS } from "./auth";
 
-const LANDING = (origin: string) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BAE Studio for Claude</title>
-<style>body{font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 20px;color:#19181E;background:#FFFAF4;line-height:1.5}
-code{background:#ECE8DF;padding:4px 8px;border-radius:6px;user-select:all}h1{font-weight:400}</style>
-<h1>BAE Studio for Claude</h1>
-<p>Add this address in Claude → Customize → Connectors → Add custom connector (no sign-in):</p>
-<p><code>${origin}/mcp</code></p>
-<p>Also connect Magnific (<code>https://mcp.magnific.com</code>) with your own Magnific account. Then ask Claude: <b>Open BAE Studio</b>.</p>`;
+const SCOPE = "studio";
+const providers = new Map<string, OAuthProvider<Env>>();
 
-export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+// The MCP endpoint: only reached with a valid token; ctx.props.uid is the signed-in account
+const mcpApi = {
+  async fetch(req: Request, env: Env, ctx: any): Promise<Response> {
+    const origin = new URL(req.url).origin;
+    await ensureTables(env.DB); await ensureUserTables(env.DB);
+    const user = await getUser(env.DB, String(ctx.props?.uid || ""));
+    if (!user || !user.active) return new Response(JSON.stringify({ error: "account_disabled" }), { status: 403, headers: { "content-type": "application/json" } });
+    const handler = createMcpHandler(() => createServer(env, origin, user), { responseMode: "json" });
+    return handler.fetch(req);
+  },
+};
+
+// Everything else: landing, first setup, sign-in page, shared library files
+const site = {
+  async fetch(req: Request, env: Env & { OAUTH_PROVIDER: any; SETUP_CODE?: string }): Promise<Response> {
     const url = new URL(req.url), origin = url.origin;
-    if (url.pathname === "/mcp") {
-      if (req.method === "OPTIONS") return new Response(null, { headers: cors() });
-      await ensureTables(env.DB);
-      const handler = createMcpHandler(() => createServer(env, origin), { responseMode: "json" });
-      const res = await handler.fetch(req);
-      const h = new Headers(res.headers); for (const [k, v] of Object.entries(cors())) h.set(k, v);
-      return new Response(res.body, { status: res.status, headers: h });
-    }
+    await ensureUserTables(env.DB);
+    if (url.pathname === "/authorize") return authorize(req, env);
+    if (url.pathname === "/setup") return setup(req, env);
     if (url.pathname.startsWith("/lib/") && env.ASSETS) {
       const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers);
       h.set("Access-Control-Allow-Origin", "*"); h.set("Cache-Control", "public, max-age=3600");
       return new Response(r.body, { status: r.status, headers: h });
     }
-    if (url.pathname === "/") return new Response(LANDING(origin), { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (url.pathname === "/") {
+      const n = await userCount(env.DB);
+      return html(page("BAE Studio for Claude", `<div class="mark"><b>●</b> Studio</div><h1>BAE Studio for Claude</h1>
+<p>In Claude: Customize → Connectors → Add custom connector. Paste this address and choose OAuth (automatic):</p>
+<p><code style="user-select:all;background:#ECE8DF;padding:6px 10px;border-radius:8px;display:inline-block">${esc(origin)}/mcp</code></p>
+<p>Connect Magnific with your own Magnific account too. Then ask Claude: <b>Open BAE Studio</b>.</p>
+${n === 0 ? `<p><a href="/setup">First time: create the admin account</a></p>` : ""}`));
+    }
     return new Response("Not found", { status: 404 });
   },
 };
-function cors() {
-  return { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "*", "Access-Control-Expose-Headers": "mcp-session-id, mcp-protocol-version" };
+
+async function authorize(req: Request, env: Env & { OAUTH_PROVIDER: any }) {
+  const oauth = env.OAUTH_PROVIDER;
+  if (req.method === "GET") {
+    const ar = await oauth.parseAuthRequest(req);
+    const d = await oauth.describeConsent(ar);
+    const tx = await oauth.beginConsent(ar);
+    tx.headers.set("Content-Type", "text/html; charset=utf-8");
+    return new Response(signInPage({ handle: tx.handle, client: d.clientDomain || d.clientName, host: d.redirectHost }), { headers: tx.headers });
+  }
+  const f = await req.formData();
+  const handle = String(f.get("handle") || "");
+  if (f.get("decision") !== "approve") {
+    const denied = await oauth.denyConsent(req, handle);
+    return new Response(null, { status: 302, headers: denied.headers });
+  }
+  const username = String(f.get("username") || ""), password = String(f.get("password") || "");
+  const user = await checkLogin(env.DB, username, password);
+  if (!user) return html(signInPage({ handle, client: "Claude", host: "claude.ai", username, error: "Wrong username or password, or the account is switched off." }), 401);
+  const approved = await oauth.approveConsent(req, handle, { scope: [SCOPE] });
+  const { redirectTo } = await oauth.completeAuthorization({
+    request: approved.request, userId: user.id, metadata: { username: user.username },
+    scope: approved.request.scope, props: { uid: user.id },
+  });
+  approved.headers.set("Location", redirectTo);
+  return new Response(null, { status: 302, headers: approved.headers });
 }
+
+async function setup(req: Request, env: Env & { SETUP_CODE?: string }) {
+  if ((await userCount(env.DB)) > 0) return html(page("BAE Studio", `<h1>Setup is closed</h1><p>The admin account exists. Sign in from Claude.</p>`), 410);
+  if (!env.SETUP_CODE || env.SETUP_CODE.length < 8)
+    return html(page("BAE Studio", `<h1>Setup code missing</h1><p>In Cloudflare: this Worker → Settings → Variables and secrets → Add. Type <b>Secret</b>, name <code>SETUP_CODE</code>, any value of 8+ characters you choose. Save, then open this page again.</p>`), 503);
+  if (req.method !== "POST") return html(setupPage());
+  const f = await req.formData();
+  if (String(f.get("code") || "") !== env.SETUP_CODE) return html(setupPage("That setup code is not right."), 401);
+  try { await createUser(env.DB, String(f.get("username") || ""), String(f.get("password") || ""), "super", SECTIONS.map(s => s.id)); }
+  catch (e: any) { return html(setupPage(e.message || "Could not create the account."), 400); }
+  return html(setupPage(undefined, true));
+}
+const html = (s: string, status = 200) => new Response(s, { status, headers: { "content-type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" } });
+
+export default {
+  fetch(req: Request, env: Env, ctx: ExecutionContext) {
+    const origin = new URL(req.url).origin;
+    let p = providers.get(origin);
+    if (!p) {
+      p = new OAuthProvider<Env>({
+        apiRoute: "/mcp", apiHandler: mcpApi as any, defaultHandler: site as any,
+        authorizeEndpoint: "/authorize", tokenEndpoint: "/oauth/token", clientRegistrationEndpoint: "/oauth/register",
+        scopesSupported: [SCOPE, "offline_access"], requiredScopes: [SCOPE],
+        resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] } as any,
+        clientIdMetadataDocumentEnabled: true,
+        accessTokenTTL: 3600, refreshTokenTTL: 60 * 60 * 24 * 30,
+      });
+      providers.set(origin, p);
+    }
+    return p.fetch(req, env, ctx);
+  },
+};

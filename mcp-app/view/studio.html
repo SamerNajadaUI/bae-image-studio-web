@@ -2,39 +2,130 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BAE Studio</title>
 <style>
-:root{--orange:#FA6428;--orange-dark:#C13A23;--orange-light:#FFFAF4;--stone:#CCC3B4;--stone-light:#ECE8DF;--ink:#19181E;--ink-med:#4F4E62;
- --font:"GT Walsheim","Avenir Arabic",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light}
-[data-theme=dark]{--orange-light:#19181E;--ink:#ECE8DF;--ink-med:#A9A7B8;--stone-light:#2E2D35;--stone:#4F4E62;color-scheme:dark}
+/* Bank al Etihad "Deep Clarity" tokens, same as the studio */
+:root{--orange:#FA6428;--orange-dark:#C13A23;--orange-med:#FB9A75;--orange-soft:#FDCBB4;--orange-light:#FFFAF4;--white:#FFFFFF;
+ --stone-light:#ECE8DF;--stone:#CCC3B4;--ink:#19181E;--ink-med:#4F4E62;--ink-light:#75738D;--teal-dark:#196E78;
+ --font:"GT Walsheim","GT Walsheim Pro","Avenir Arabic",system-ui,-apple-system,"Segoe UI",sans-serif;
+ --r-card:20px;--r-in:12px;--shadow:0 1px 2px rgba(25,24,30,.05),0 10px 30px rgba(25,24,30,.06);color-scheme:light}
+[data-theme=dark]{--orange-light:#19181E;--white:#232228;--stone-light:#2E2D35;--stone:#4F4E62;--ink:#ECE8DF;--ink-med:#A9A7B8;--ink-light:#8E8CA0;--teal-dark:#7FC4C9;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;font-family:var(--font);font-weight:400;background:var(--orange-light);color:var(--ink)}
-main{padding:20px;display:grid;gap:16px;max-width:980px;margin:0 auto}
-header{display:flex;align-items:center;gap:12px}header h1{font-size:20px;font-weight:400;margin:0;flex:1}
-.g{display:grid;gap:8px}.g h2{font-size:14px;font-weight:400;color:var(--ink-med);margin:0}
-.row{display:flex;gap:10px;flex-wrap:wrap}
-.pick{all:unset;box-sizing:border-box;cursor:pointer;width:160px;border-radius:12px;overflow:hidden;background:var(--stone-light);box-shadow:inset 0 0 0 1px var(--stone)}
-.pick img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}.pick span{display:block;padding:8px 10px;font-size:14px}
-.pick.on{box-shadow:0 0 0 3px var(--orange)}.pick:focus-visible{outline:2px solid var(--orange-dark);outline-offset:2px}
-textarea,select{font:inherit;font-size:16px;color:var(--ink);background:transparent;border:1px solid var(--stone);border-radius:12px;padding:12px}
-textarea{width:100%;min-height:90px;resize:vertical}select{min-height:44px;padding:8px 12px}
-.btn{all:unset;box-sizing:border-box;cursor:pointer;min-height:44px;padding:10px 22px;border-radius:999px;background:var(--orange-dark);color:#fff;font-size:16px}
-.btn[disabled]{opacity:.45;cursor:default}.btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--stone)}
-.status{min-height:22px;font-size:14px;color:var(--ink-med)}.status.warn{color:#C13A23}.status.ok{color:#196E78}
-#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-figure{margin:0;border-radius:12px;overflow:hidden;background:var(--stone-light)}figure img{display:block;width:100%}
-figcaption{padding:8px 10px;font-size:12px;color:var(--ink-med)}figcaption a{color:var(--orange-dark)}
-.note{color:#C13A23}
+body{margin:0;font-family:var(--font);font-weight:400;background:var(--orange-light);color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font:inherit}
+.top{display:flex;align-items:center;gap:12px;padding:14px 20px}
+.mark{display:flex;align-items:center;gap:8px;font-size:20px;cursor:pointer;background:none;border:0;color:var(--ink);padding:6px 0}
+.mark i{width:14px;height:14px;border-radius:50%;background:var(--orange);display:inline-block}
+.who{margin-inline-start:auto;font-size:12px;color:var(--ink-med);display:flex;gap:10px;align-items:center}
+.chip{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--stone-light)}
+.ghost{all:unset;box-sizing:border-box;cursor:pointer;min-height:40px;padding:8px 16px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--stone);font-size:14px;color:var(--ink)}
+.btn{all:unset;box-sizing:border-box;cursor:pointer;min-height:44px;padding:10px 22px;border-radius:999px;background:var(--orange-dark);color:#fff;font-size:16px;text-align:center}
+.btn[disabled]{opacity:.45;cursor:default}
+.btn:focus-visible,.ghost:focus-visible,.card:focus-visible,.pick:focus-visible{outline:2px solid var(--orange-dark);outline-offset:2px}
+/* home, like the studio landing */
+.hero{position:relative;isolation:isolate;overflow:hidden;border-radius:var(--r-card);margin:0 20px 20px;min-height:220px;padding:36px 28px;display:grid;align-content:end}
+.grad{position:absolute;inset:0;z-index:-1;overflow:hidden;background:var(--orange-light)}
+.grad i{position:absolute;border-radius:50%;filter:blur(60px);opacity:.95}
+.grad .g1{width:55%;height:120%;right:-18%;top:-20%;background:var(--orange)}
+.grad .g2{width:40%;height:70%;right:-6%;bottom:-38%;background:var(--orange-dark)}
+.grad .g3{width:34%;height:55%;right:16%;top:-30%;background:var(--orange-med)}
+.grad .veil{position:absolute;inset:0;background:linear-gradient(90deg,var(--orange-light) 0%,color-mix(in srgb,var(--orange-light) 90%,transparent) 45%,transparent 80%);filter:none;border-radius:0}
+.hero h1{font-size:32px;line-height:1.15;font-weight:400;margin:0 0 8px;max-width:560px}.hero h1 span{color:var(--ink-med)}
+.hero p{margin:0;color:var(--ink-med);max-width:520px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;padding:0 20px 24px}
+.card{all:unset;box-sizing:border-box;cursor:pointer;background:var(--white);border-radius:var(--r-card);box-shadow:var(--shadow);padding:18px 18px 16px;display:grid;gap:4px;min-height:96px}
+.card b{font-weight:400;font-size:18px;display:flex;justify-content:space-between}.card small{color:var(--ink-med);font-size:13px;line-height:1.4}
+.card.lead{grid-column:1/-1;background:var(--ink);color:var(--orange-light)}.card.lead small{color:var(--stone)}
+.card.soon{opacity:.55;cursor:default}
+/* photography */
+.wrap{padding:0 20px 28px;display:grid;gap:16px;max-width:1100px;margin:0 auto}
+.panel{background:var(--white);border-radius:var(--r-card);box-shadow:var(--shadow);padding:20px;display:grid;gap:14px}
+.panel h2{font-size:18px;font-weight:400;margin:0}.lbl{font-size:13px;color:var(--ink-med);margin:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pick{all:unset;box-sizing:border-box;cursor:pointer;width:150px;border-radius:var(--r-in);overflow:hidden;background:var(--stone-light);box-shadow:inset 0 0 0 1px var(--stone);position:relative}
+.pick img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}.pick span{display:block;padding:8px 10px;font-size:13px}
+.pick.on{box-shadow:0 0 0 3px var(--orange)}.pick.on::after{content:"✓";position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--orange);color:#fff;font-size:13px;display:grid;place-items:center}
+.msgs{display:grid;gap:10px;max-height:340px;overflow:auto}
+.m{max-width:85%;padding:10px 14px;border-radius:16px;line-height:1.45;font-size:15px;white-space:pre-wrap}
+.m.u{justify-self:end;background:var(--ink);color:var(--orange-light);border-bottom-right-radius:4px}
+.m.a{justify-self:start;background:var(--stone-light);border-bottom-left-radius:4px}
+.box{display:flex;gap:8px;align-items:flex-end;border:1px solid var(--stone);border-radius:16px;padding:8px}
+.box textarea{flex:1;border:0;background:transparent;font:inherit;font-size:16px;color:var(--ink);resize:none;min-height:44px;max-height:160px;padding:8px}
+.box textarea:focus{outline:none}.box:focus-within{box-shadow:0 0 0 2px var(--orange-soft)}
+.sum{list-style:none;margin:0;padding:0;display:grid;gap:6px}.sum li{display:flex;gap:10px;font-size:14px;padding:8px 10px;border-radius:10px;background:var(--orange-light)}
+.sum b{font-weight:400;color:var(--ink-med);min-width:110px}
+select{font:inherit;font-size:15px;color:var(--ink);background:var(--white);border:1px solid var(--stone);border-radius:999px;min-height:44px;padding:8px 14px}
+.status{min-height:22px;font-size:14px;color:var(--ink-med);margin:0}.status.warn{color:var(--orange-dark)}.status.ok{color:var(--teal-dark)}
+.hint{font-size:13px;color:var(--ink-med);background:var(--orange-light);border-radius:12px;padding:10px 12px;margin:0;line-height:1.45}
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+figure{margin:0;border-radius:var(--r-in);overflow:hidden;background:var(--stone-light)}figure img{display:block;width:100%}
+figcaption{padding:8px 10px;font-size:12px;color:var(--ink-med);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+figcaption a{color:var(--orange-dark)}figcaption button{all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--stone)}
+.skel{aspect-ratio:16/9;border-radius:var(--r-in);background:linear-gradient(90deg,var(--stone-light),var(--orange-light),var(--stone-light));background-size:200% 100%;animation:sk 1.4s linear infinite}
+@keyframes sk{to{background-position:-200% 0}}
+/* admin */
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--stone-light);vertical-align:top}
+th{font-weight:400;color:var(--ink-med);font-size:12px}
+.secs{display:flex;flex-wrap:wrap;gap:6px}.secs label{display:flex;gap:6px;align-items:center;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--orange-light)}
+input[type=text],input[type=password]{font:inherit;font-size:15px;color:var(--ink);background:var(--white);border:1px solid var(--stone);border-radius:12px;min-height:44px;padding:8px 12px}
+.err{color:var(--orange-dark);font-size:14px;margin:0}
+.wrap,.panel,.panel>*,.row,.box{min-width:0}.box textarea{min-width:0;width:100%}.sum li{flex-wrap:wrap}.sum b{min-width:90px}
+.tbl{overflow-x:auto}select{max-width:100%}
+@media (max-width:600px){.wrap{padding:0 12px 24px}.panel{padding:16px}.cards{padding:0 12px 20px}.hero{margin:0 12px 16px;padding:28px 20px}.box{flex-direction:column;align-items:stretch}.box .btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+@media (max-width:600px){.hero h1{font-size:26px}.pick{width:130px}}
 </style></head>
-<body><main>
-<header><h1>BAE Studio · Photography</h1><button class="btn ghost" id="full" type="button">Full screen</button></header>
-<section class="g"><h2>Person</h2><div class="row" id="chars"></div></section>
-<section class="g"><h2>Clothes</h2><div class="row" id="outfits"></div></section>
-<section class="g"><h2>What should the picture show?</h2><textarea id="brief" dir="auto" placeholder="For example: she reads on a bright balcony on a calm morning"></textarea></section>
-<div class="row">
- <select id="model" aria-label="Image model"></select>
- <select id="setting" aria-label="Setting"><option value="location">On location</option><option value="studio">Studio</option></select>
- <select id="aspect" aria-label="Size"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option><option>3:4</option></select>
- <button class="btn" id="create" type="button" disabled>Create picture</button>
-</div>
-<p class="status" id="status" aria-live="polite">Connecting…</p>
-<section id="results" aria-live="polite"></section>
-</main><script type="module">/*VIEW_JS*/</script></body></html>
+<body>
+<header class="top"><button class="mark" id="home" type="button" aria-label="Studio home"><i aria-hidden="true"></i>Studio</button>
+ <div class="who"><span id="who"></span><button class="ghost" id="full" type="button" hidden>Full screen</button></div></header>
+
+<section id="v-home">
+ <div class="hero"><div class="grad" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="veil"></i></div>
+  <h1>Pictures that look like the bank.<br><span>Made with care.</span></h1>
+  <p id="hello">Connecting to the studio…</p></div>
+ <div class="cards" id="cards"></div>
+</section>
+
+<section id="v-photo" class="wrap" hidden>
+ <div class="panel">
+  <h2>Make a picture</h2>
+  <div class="msgs" id="msgs" aria-live="polite"></div>
+  <div class="box"><textarea id="say" rows="2" dir="auto" placeholder="Say what you need, in your own words."></textarea><button class="btn" id="send" type="button">Send</button></div>
+  <p class="hint" id="mode"></p>
+ </div>
+ <div class="panel">
+  <h2>Summary</h2>
+  <p class="lbl">Person</p><div class="row" id="chars"></div>
+  <p class="lbl">Clothes</p><div class="row" id="outfits"></div>
+  <ul class="sum" id="sum"></ul>
+  <div class="row">
+   <select id="model" aria-label="Image model"></select>
+   <select id="setting" aria-label="Setting"><option value="location">On location</option><option value="studio">Studio</option></select>
+   <select id="aspect" aria-label="Size"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option><option>3:4</option></select>
+   <button class="btn" id="create" type="button" disabled>Create picture</button>
+  </div>
+  <p class="status" id="status" aria-live="polite"></p>
+ </div>
+ <section id="results" aria-label="Pictures"></section>
+</section>
+
+<section id="v-admin" class="wrap" hidden>
+ <div class="panel">
+  <h2>Accounts</h2>
+  <div class="tbl"><table><thead><tr><th>Account</th><th>Sections</th><th>Status</th><th></th></tr></thead><tbody id="users"></tbody></table></div>
+  <p class="err" id="aerr" role="alert"></p>
+ </div>
+ <div class="panel">
+  <h2>New account</h2>
+  <div class="row"><input type="text" id="nu" placeholder="Username" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Username">
+   <input type="password" id="np" placeholder="Password (10+ characters)" autocomplete="new-password" aria-label="Password"></div>
+  <div class="secs" id="nsecs"></div>
+  <div><button class="btn" id="ncreate" type="button">Create account</button></div>
+  <p class="hint">Give the username and password to the person yourself. They type them once, when they add the studio in Claude. Each person uses their own Claude and their own Magnific account.</p>
+ </div>
+ <div class="panel">
+  <h2>Team notes</h2>
+  <p class="lbl">Art direction every picture follows, for every account.</p>
+  <ul class="sum" id="notes"></ul>
+  <div class="box"><textarea id="note" rows="1" dir="auto" placeholder="For example: never show a credit card"></textarea><button class="btn" id="addnote" type="button">Add</button></div>
+ </div>
+</section>
+<script type="module">/*VIEW_JS*/</script></body></html>

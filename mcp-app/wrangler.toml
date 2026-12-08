@@ -1,7 +1,7 @@
 name = "bae-studio-mcp"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
 [assets]
 directory = "./public"
@@ -16,3 +16,6 @@ database_name = "bae-studio-mcp"
 type = "Text"
 globs = ["**/*.html"]
 fallthrough = true
+
+[[kv_namespaces]]
+binding = "OAUTH_KV"
