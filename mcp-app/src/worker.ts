@@ -2,6 +2,7 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createServer, ensureTables, type Env } from "./server";
+import { verify, serveCustom } from "./lib";
 import { checkLogin, createUser, ensureUserTables, getUser, page, setupPage, signInPage, userCount, esc, SECTIONS } from "./auth";
 
 const SCOPE = "studio";
@@ -26,9 +27,13 @@ const site = {
     await ensureUserTables(env.DB);
     if (url.pathname === "/authorize") return authorize(req, env);
     if (url.pathname === "/setup") return setup(req, env);
-    if (url.pathname.startsWith("/lib/") && env.ASSETS) {
-      const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers);
-      h.set("Access-Control-Allow-Origin", "*"); h.set("Cache-Control", "public, max-age=3600");
+    if (url.pathname.startsWith("/lib/")) {
+      // library pictures: only with a valid signed link (made by the studio, six hours)
+      const file = url.pathname.slice(1);
+      if (!(await verify(env, file, url.searchParams.get("e"), url.searchParams.get("s")))) return new Response("This link has expired.", { status: 403 });
+      const custom = await serveCustom(env, file);
+      const r = custom || (env.ASSETS ? await env.ASSETS.fetch(new Request(origin + "/" + file)) : new Response("not found", { status: 404 }));
+      const h = new Headers(r.headers); h.set("Access-Control-Allow-Origin", "*"); h.set("Cache-Control", "private, max-age=3600");
       return new Response(r.body, { status: r.status, headers: h });
     }
     if (url.pathname === "/") {

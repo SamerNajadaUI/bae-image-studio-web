@@ -1,123 +1,202 @@
-// BAE Studio view inside Claude (MCP App). Home by account permissions, Photography, Admin.
+// BAE Studio view (MCP App) for Claude and ChatGPT: home by permissions, Photography with the
+// live summary card, pickers for the full library, Admin (accounts, library, team notes).
+// The person talks to the art director in the host's own chat; this view shows and edits the card.
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
-type Item = { id: string; name: string; desc: string; url: string; for?: string };
-type Lib = { characters: Item[]; outfits: Item[]; models: { id: string; name: string }[] };
+type Item = { id: string; name: string; cat: string; desc: string; url: string; thumb: string; builtin?: boolean };
+type Ref = { id: string; desc: string; url: string };
+type Lib = { characters: Item[]; outfits: Item[]; refs: Ref[]; shots: { id: string; name: string; desc: string }[]; models: { id: string; name: string }[] };
+type Card = { scene?: string; people?: { character: string; outfit?: string; action?: string }[]; place?: string; camera?: string; light?: string; colours?: string; style?: string;
+  refs?: { id: string; role: string }[]; setting?: string; aspect?: string; count?: number; model?: string; ready?: boolean };
 type Sec = { id: string; name: string };
-const CARD: Record<string, string> = {
-  photography: "Tell me what you need, in your own words. I ask, you choose, I make it.",
-  icons: "3D icons in the bank's style", brand: "Colours, logo, type and files to download", reels: "From an idea to a finished film",
-  resize: "One picture, every screen size", upscale: "Make a picture larger", animation: "After Effects templates, English and Arabic", booth: "A booth from a floor plan",
-};
-const READY = new Set(["photography"]); // phase 1
-const S = { session: "", lib: null as Lib | null, user: { username: "", role: "user" }, sections: [] as string[], all: [] as Sec[],
-  ch: "", of: "", model: "seedream-5-5", setting: "location", aspect: "16:9", brief: "", talk: [] as { r: "u" | "a"; t: string }[],
-  after: 0, busy: false, results: [] as any[], timer: 0 as any, sampling: false, users: [] as any[] };
+
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const app = new App({ name: "BAE Studio", version: "0.2.0" });
+const app = new App({ name: "BAE Studio", version: "0.3.0" });
+const READY = new Set(["photography"]);
+const S = {
+  session: "", lib: null as Lib | null, user: { username: "", role: "user" }, sections: [] as string[], all: [] as Sec[],
+  card: {} as Card, prev: {} as Card, after: 0, busy: false, results: [] as any[], timer: 0 as any, users: [] as any[],
+  lang: (localStorage.getItem("bae_mcp_lang") || (navigator.language?.startsWith("ar") ? "ar" : "en")) as "ar" | "en",
+  level: (localStorage.getItem("bae_mcp_level") || "guided") as "guided" | "expert",
+  theme: localStorage.getItem("bae_mcp_theme") || "", hostTheme: "light", libKind: "character",
+  pick: null as null | { tab: string; person?: number; role?: string },
+};
 
+// ---------------- words (English / Arabic)
+const AR: Record<string, string> = {
+  full: "ملء الشاشة", h1a: "صور بتشبه البنك.", h1b: "معمولة بعناية.", howwork: "كيف بدك أشتغل معك؟", guided: "خذني خطوة بخطوة", expert: "بعرف شغلي",
+  more: "أدوات ثانية", back: "← الاستوديو", makepic: "اعمل صورة", talk1: "احكي معي بالمحادثة تحت.", talk2: "قول شو بدك بكلامك. أنا بعبّي هالملخص وإحنا بنحكي، وفيك تكبس على أي سطر وتختار بنفسك.",
+  summary: "الملخص", people: "الأشخاص", lookrefs: "الألوان والإضاءة من صور البنك", onloc: "برّا", studio: "ستوديو", create: "اعمل الصورة", pictures: "الصور", done: "تم",
+  lead_b: "اعمل صورة", lead_s: "قول شو بدك بكلامك. أنا بسأل، إنت بتختار، وأنا بعملها.", soon: "قريباً على Claude", admin_s: "الحسابات، الأقسام، المكتبة وملاحظات الفريق",
+  scene: "المشهد", place: "المكان", camera: "زاوية الكاميرا", light: "الإضاءة", colours: "الألوان", style: "الستايل", notyet: "لسا: احكي معي تحت",
+  choose: "اختار", edit: "عدّل", add: "+ أضف شخص", person: "شخص", outfit: "اللبس", byrules: "حسب قواعد البراند", chars: "الشخصيات", outfits: "اللبس", angles: "زوايا الكاميرا", brefs: "صور البنك",
+  sent: "انبعت الطلب. إذا طلع بصندوق المحادثة، اكبس إرسال.", waiting: "عم نستنى الصورة…", donepic: "خلصت. الصورة هون.", problem: "صار في مشكلة.", keep: "👍 عجبتني", notright: "👎 مش مزبوطة",
+  fullsize: "الحجم الكامل", nores: "لسا ما في صور. لما يجهز الملخص اكبس «اعمل الصورة».", needpeople: "اختار شخص واحد على الأقل وقول شو المشهد.", addref: "+ صورة من البنك",
+  r_grade: "الألوان", r_light: "الإضاءة", r_angle: "الزاوية", r_style: "الستايل", r_composition: "التكوين", r_place: "المكان", all: "الكل",
+};
+const EN: Record<string, string> = {
+  lead_b: "Make a picture", lead_s: "Tell me what you need, in your own words. I ask, you choose, I make it.", soon: "Coming to Claude soon", admin_s: "Accounts, sections, the library and team notes",
+  scene: "Scene", place: "Place", camera: "Camera", light: "Light", colours: "Colours", style: "Style", notyet: "Not yet: talk to me below",
+  choose: "Choose", edit: "Edit", add: "+ Add a person", person: "Person", outfit: "Clothes", byrules: "by the brand rules", chars: "Characters", outfits: "Outfits", angles: "Camera angles", brefs: "BAE photos",
+  sent: "Sent. If the request appears in the chat box, press send.", waiting: "Waiting for the picture…", donepic: "Done. The picture is here.", problem: "Something went wrong.", keep: "👍 Keep this", notright: "👎 Not right",
+  fullsize: "Full size", nores: "No pictures yet. When the summary is ready, press Create picture.", needpeople: "Choose at least one person and say what the scene is.", addref: "+ A BAE photo",
+  r_grade: "Colours", r_light: "Light", r_angle: "Angle", r_style: "Style", r_composition: "Framing", r_place: "Place", all: "All",
+};
+const T = (k: string) => (S.lang === "ar" ? AR[k] : EN[k]) || EN[k] || k;
+const CARD: Record<string, [string, string]> = {
+  icons: ["3D icons in the bank's style", "أيقونات ثلاثية الأبعاد"], brand: ["Colours, logo, type and files", "الألوان واللوجو والملفات"], reels: ["From an idea to a finished film", "من فكرة لفيلم جاهز"],
+  resize: ["One picture, every screen size", "صورة وحدة لكل المقاسات"], upscale: ["Make a picture larger", "كبّر الصورة"], animation: ["After Effects templates", "قوالب أفتر إفكتس"], booth: ["A booth from a floor plan", "بوث من المخطط"],
+};
+function lang() {
+  document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll<HTMLElement>("[data-t]").forEach(el => {
+    if (!el.dataset.en) el.dataset.en = el.childNodes.length === 1 || !el.querySelector("*") ? el.textContent || "" : (el.firstChild?.textContent || "");
+    const ar = AR[el.dataset.t!]; const val = S.lang === "ar" && ar ? ar : el.dataset.en;
+    if (el.querySelector("[data-t]")) el.firstChild!.textContent = val!; else el.textContent = val!;
+  });
+  document.querySelectorAll<HTMLElement>("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === S.lang)));
+  document.querySelectorAll<HTMLElement>("[data-level]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.level === S.level)));
+}
+function theme() { const t = S.theme || S.hostTheme; document.documentElement.dataset.theme = t; $("theme").textContent = t === "dark" ? "☾" : "☼"; }
+
+// ---------------- views
 function show(v: "home" | "photo" | "admin") {
   for (const k of ["home", "photo", "admin"]) $("v-" + k).hidden = k !== v;
   if (v === "admin") loadAdmin(); window.scrollTo(0, 0);
 }
-$("home").addEventListener("click", () => show("home"));
-
 function drawHome() {
-  $("who").innerHTML = `<span class="chip">${esc(S.user.username)}${S.user.role === "super" ? " · admin" : ""}</span>`;
-  $("hello").textContent = S.sections.length ? "Choose what you want to make." : "This account has no sections yet. Ask the studio administrator.";
-  const cards = S.all.filter(s => S.sections.includes(s.id)).map(s => {
-    const ready = READY.has(s.id), lead = s.id === "photography";
-    return `<button class="card${lead ? " lead" : ""}${ready ? "" : " soon"}" type="button" data-open="${s.id}" ${ready ? "" : 'aria-disabled="true"'}>
-      <b>${esc(lead ? "Make a picture" : s.name)}<span aria-hidden="true">${ready ? "→" : ""}</span></b><small>${esc(ready ? CARD[s.id] : "Coming to Claude soon")}</small></button>`;
+  $("who").innerHTML = S.user.username ? `<span class="chip">${esc(S.user.username)}${S.user.role === "super" ? " · admin" : ""}</span>` : "";
+  const photo = S.sections.includes("photography");
+  $("leadSlot").innerHTML = photo ? `<button class="lead" type="button" data-open="photography"><b>${esc(T("lead_b"))}</b><span class="arrow" aria-hidden="true">${S.lang === "ar" ? "←" : "→"}</span><small>${esc(T("lead_s"))}</small></button>` : "";
+  const cards = S.all.filter(s => s.id !== "photography" && S.sections.includes(s.id)).map(s => {
+    const ready = READY.has(s.id), d = CARD[s.id] || ["", ""];
+    return `<button class="card${ready ? "" : " soon"}" type="button" data-open="${s.id}" ${ready ? "" : 'aria-disabled="true"'}><b>${esc(s.name)}</b><i aria-hidden="true">${S.lang === "ar" ? "←" : "→"}</i><small>${esc(ready ? d[S.lang === "ar" ? 1 : 0] : T("soon"))}</small></button>`;
   });
-  if (S.user.role === "super") cards.push(`<button class="card" type="button" data-open="admin"><b>Admin<span aria-hidden="true">→</span></b><small>Accounts, what each one can open, team notes</small></button>`);
-  $("cards").innerHTML = cards.join("");
+  if (S.user.role === "super") cards.push(`<button class="card" type="button" data-open="admin"><b>Admin</b><i aria-hidden="true">→</i><small>${esc(T("admin_s"))}</small></button>`);
+  $("cards").innerHTML = cards.join(""); $("moreh").hidden = !cards.length;
 }
-document.addEventListener("click", e => {
-  const c = (e.target as HTMLElement).closest("[data-open]") as HTMLElement | null; if (!c) return;
-  const id = c.dataset.open!; if (id === "admin") show("admin"); else if (id === "photography") show("photo");
-});
 
-// ---------------- Photography
+// ---------------- Photography: the summary card
+const L = () => S.lib!;
+const ch = (id?: string) => L().characters.find(c => c.id === id);
+const of = (id?: string) => L().outfits.find(o => o.id === id);
 function drawPhoto() {
-  const L = S.lib; if (!L) return;
-  const card = (k: "ch" | "of", it: Item) => `<button class="pick${S[k] === it.id ? " on" : ""}" type="button" data-k="${k}" data-id="${esc(it.id)}" aria-pressed="${S[k] === it.id}">
-    <img src="${esc(it.url)}" alt="" loading="lazy"><span>${esc(it.name)}</span></button>`;
-  $("chars").innerHTML = L.characters.map(c => card("ch", c)).join("");
-  $("outfits").innerHTML = L.outfits.map(o => card("of", o)).join("");
-  ($("model") as unknown as HTMLSelectElement).innerHTML = L.models.map(m => `<option value="${m.id}"${m.id === S.model ? " selected" : ""}>${esc(m.name)}</option>`).join("");
-  const ch = L.characters.find(c => c.id === S.ch), of = L.outfits.find(o => o.id === S.of);
-  $("sum").innerHTML = [["Scene", S.brief || "Not yet: say what you need above"], ["Person", ch?.name || "—"], ["Clothes", of?.name || "—"]]
-    .map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join("");
-  $("msgs").innerHTML = S.talk.map(m => `<div class="m ${m.r}" dir="auto">${esc(m.t)}</div>`).join("");
-  $("msgs").scrollTop = 1e6;
-  ($("create") as HTMLButtonElement).disabled = S.busy || !S.session || !S.brief || !S.ch || !S.of;
-  $("results").innerHTML = (S.busy ? `<div class="skel" aria-label="Making the picture"></div>` : "") + S.results.map((r, i) => r.images.length
-    ? r.images.map((im: any) => `<figure><img src="${esc(im.preview_url || im.url)}" alt="Generated picture"><figcaption>${esc(r.model)} ·
-      <a href="${esc(im.url)}" data-link>Full size</a><button type="button" data-fb="liked" data-i="${i}">👍 Keep this</button><button type="button" data-fb="rejected" data-i="${i}">👎 Not right</button></figcaption></figure>`).join("")
-    : `<p class="err">${esc(r.note || "No picture came back.")}</p>`).join("");
+  if (!S.lib) return;
+  const c = S.card, rows: [string, string, string][] = [["scene", c.scene || "", "edit"], ["place", c.place || "", "edit"], ["camera", c.camera || "", "choose"], ["light", c.light || "", ""], ["colours", c.colours || "", ""]];
+  $("sum").innerHTML = rows.filter(([k, v]) => v || k === "scene" || k === "camera").map(([k, v, act]) => {
+    const changed = (S.prev as any)[k] !== undefined && (S.prev as any)[k] !== v ? " chg" : "";
+    return `<li class="${v ? "" : "empty"}${changed}"><b>${esc(T(k))}</b><span dir="auto">${esc(v || T("notyet"))}</span>${act ? `<button class="mini" type="button" data-row="${k}">${esc(T(act))}</button>` : "<i></i>"}</li>`;
+  }).join("");
+  const ppl = c.people || [];
+  $("people").innerHTML = ppl.map((p, i) => {
+    const a = ch(p.character), o = of(p.outfit);
+    return `<div class="person"><button class="ph" type="button" data-pp="${i}" data-tab="characters"><img src="${esc(a?.thumb || "")}" alt="">${esc(T("person"))}</button>
+      <button class="ph" type="button" data-pp="${i}" data-tab="outfits">${o ? `<img src="${esc(o.thumb)}" alt="">` : `<img alt="">`}${esc(T("outfit"))}</button>
+      <span class="nm" dir="auto">${esc(a?.name || p.character)} · ${esc(o?.name || T("byrules"))}</span>
+      <button class="x" type="button" data-rmp="${i}" aria-label="Remove">×</button></div>`;
+  }).join("") + `<button class="addp" type="button" data-pp="${ppl.length}" data-tab="characters">${esc(T("add"))}</button>`;
+  $("refs").innerHTML = (c.refs || []).map((r, i) => { const R = L().refs.find(x => x.id === r.id);
+    return `<div class="ref"><img src="${esc(R?.url || "")}" alt=""><small>${esc(T("r_" + r.role))}</small><button class="x" type="button" data-rmr="${i}" aria-label="Remove">×</button></div>`; }).join("")
+    + ((c.refs || []).length < 4 ? `<button class="ghost" type="button" data-pp="-1" data-tab="refs">${esc(T("addref"))}</button>` : "");
+  const A = ["16:9", "9:16", "1:1", "4:5", "3:4", "4:3", "3:2", "21:9"];
+  ($("aspect") as unknown as HTMLSelectElement).innerHTML = A.map(a => `<option${a === (c.aspect || "16:9") ? " selected" : ""}>${a}</option>`).join("");
+  $("count").innerHTML = [1, 2, 4, 8].map(n => `<button type="button" data-n="${n}" aria-pressed="${(c.count || 1) === n}">${n}</button>`).join("");
+  ($("model") as unknown as HTMLSelectElement).innerHTML = L().models.map(m => `<option value="${m.id}"${m.id === (c.model || "seedream-5-5") ? " selected" : ""}>${esc(m.name)}</option>`).join("");
+  $("setting").querySelectorAll<HTMLElement>("[data-set]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.set === (c.setting || "location"))));
+  ($("create") as HTMLButtonElement).disabled = S.busy || !S.session || !ppl.length || !c.scene;
+  $("results").innerHTML = (S.busy ? `<div class="skel" aria-label="${esc(T("waiting"))}"></div>` : "") + (S.results.length ? S.results.map((r, i) => r.images.length
+    ? r.images.map((im: any) => `<figure><img src="${esc(im.preview_url || im.url)}" alt="" loading="lazy"><figcaption>${esc(r.model)} · <a href="${esc(im.url)}" data-link>${esc(T("fullsize"))}</a>
+      <button class="ghost" type="button" data-fb="liked" data-i="${i}">${esc(T("keep"))}</button><button class="ghost" type="button" data-fb="rejected" data-i="${i}">${esc(T("notright"))}</button></figcaption></figure>`).join("")
+    : `<p class="err">${esc(r.note || T("problem"))}</p>`).join("") : (S.busy ? "" : `<p class="empty-res">${esc(T("nores"))}</p>`));
+  S.prev = JSON.parse(JSON.stringify(c));
 }
 function say(t: string, kind = "") { const el = $("status"); el.textContent = t; el.className = "status " + kind; }
+
+async function setCard(patch: Partial<Card> & Record<string, unknown>, tell = true) {
+  Object.assign(S.card, patch); drawPhoto();
+  try { const r = await app.callServerTool({ name: "bae_studio_set", arguments: { session: S.session, ...patch } }); const c = (r.structuredContent as any)?.card; if (c) { S.card = c; drawPhoto(); } } catch { /* keep the local copy */ }
+  if (tell) context();
+}
+function context() {
+  if (!S.session) return;
+  const c = S.card;
+  const words = `BAE Studio (session ${S.session}). The person changed the summary in the studio. Summary now: scene "${c.scene || ""}"; people ${(c.people || []).map(p => `${ch(p.character)?.name || p.character} in ${of(p.outfit)?.name || "brand-rule clothes"}`).join(", ") || "none"}; camera ${c.camera || "-"}; references ${(c.refs || []).map(r => r.id + "=" + r.role).join(", ") || "-"}; size ${c.aspect || "16:9"}; count ${c.count || 1}; ${c.setting || "location"}; level ${S.level}; language ${S.lang}.`;
+  app.updateModelContext({ content: [{ type: "text", text: words }], structuredContent: { bae_studio: { session: S.session, card: c, level: S.level, lang: S.lang } } }).catch(() => {});
+}
+
+// ---------------- picker sheet
+function openPick(tab: string, person?: number) { S.pick = { tab, person, role: "grade" }; drawPick(); $("sheet").hidden = false; ($("sheetx") as HTMLElement).focus(); }
+function closePick() { S.pick = null; $("sheet").hidden = true; }
+function drawPick() {
+  const P = S.pick; if (!P || !S.lib) return;
+  const tabs = P.person === -1 ? [["refs", T("brefs"), L().refs.length]] : [["characters", T("chars"), L().characters.length], ["outfits", T("outfits"), L().outfits.length], ["angles", T("angles"), L().shots.length]];
+  $("tabs").innerHTML = tabs.map(([k, n, c]) => `<button type="button" data-ptab="${k}" aria-pressed="${P.tab === k}">${esc(n)} <em>${c}</em></button>`).join("");
+  $("sheeth").textContent = P.person === -1 ? T("lookrefs") : P.tab === "angles" ? T("camera") : `${T("person")} ${(P.person ?? 0) + 1}`;
+  $("roles").hidden = P.tab !== "refs";
+  $("roles").innerHTML = ["grade", "light", "angle", "style", "composition", "place"].map(r => `<button class="ghost" type="button" data-role="${r}" aria-pressed="${P.role === r}" style="${P.role === r ? "background:var(--ink);color:var(--orange-light)" : ""}">${esc(T("r_" + r))}</button>`).join("");
+  const p = (S.card.people || [])[P.person ?? -1];
+  let html = "";
+  if (P.tab === "characters") html = L().characters.map(c => `<button class="tile${p?.character === c.id ? " on" : ""}" type="button" data-pc="${esc(c.id)}"><img src="${esc(c.thumb)}" alt="" loading="lazy"><span dir="auto">${esc(c.name)}</span><small>${esc(c.cat)}</small></button>`).join("");
+  if (P.tab === "outfits") html = `<button class="tile txt${p && !p.outfit ? " on" : ""}" type="button" data-po=""><span>${esc(T("byrules"))}</span><small>—</small></button>` +
+    L().outfits.map(o => `<button class="tile${p?.outfit === o.id ? " on" : ""}" type="button" data-po="${esc(o.id)}"><img src="${esc(o.thumb)}" alt="" loading="lazy"><span>${esc(o.name)}</span><small>${esc(o.cat)}</small></button>`).join("");
+  if (P.tab === "angles") html = L().shots.map(s => `<button class="tile txt${S.card.camera === s.name ? " on" : ""}" type="button" data-pa="${esc(s.name)}"><span>${esc(s.name)}</span><small>${esc(s.desc)}</small></button>`).join("");
+  if (P.tab === "refs") html = L().refs.map(r => `<button class="tile${(S.card.refs || []).some(x => x.id === r.id) ? " on" : ""}" type="button" data-pr="${esc(r.id)}"><img src="${esc(r.url)}" alt="" loading="lazy"><small style="padding:10px 12px">${esc(r.desc)}</small></button>`).join("");
+  $("tgrid").innerHTML = html;
+}
+$("sheet").addEventListener("click", e => {
+  const t = e.target as HTMLElement; const P = S.pick; if (!P) return;
+  if (t === $("sheet") || t.closest("#sheetx")) return closePick();
+  const tab = t.closest("[data-ptab]") as HTMLElement | null; if (tab) { P.tab = tab.dataset.ptab!; return drawPick(); }
+  const role = t.closest("[data-role]") as HTMLElement | null; if (role) { P.role = role.dataset.role!; return drawPick(); }
+  const people = [...(S.card.people || [])]; const i = P.person ?? 0;
+  const c = t.closest("[data-pc]") as HTMLElement | null;
+  if (c) { people[i] = { ...(people[i] || {}), character: c.dataset.pc! }; setCard({ people }); P.tab = "outfits"; return drawPick(); }
+  const o = t.closest("[data-po]") as HTMLElement | null;
+  if (o && people[i]) { people[i] = { ...people[i], outfit: o.dataset.po || undefined }; setCard({ people }); return closePick(); }
+  const a = t.closest("[data-pa]") as HTMLElement | null; if (a) { setCard({ camera: a.dataset.pa }); return closePick(); }
+  const r = t.closest("[data-pr]") as HTMLElement | null;
+  if (r) { const refs = (S.card.refs || []).filter(x => x.id !== r.dataset.pr); if (refs.length === (S.card.refs || []).length) refs.push({ id: r.dataset.pr!, role: P.role || "grade" }); setCard({ refs: refs.slice(0, 4) }); return closePick(); }
+});
+addEventListener("keydown", e => { if (e.key === "Escape" && S.pick) closePick(); });
+
+// ---------------- clicks on the page
 document.addEventListener("click", async e => {
   const t = e.target as HTMLElement;
-  const b = t.closest("[data-k]") as HTMLElement | null;
-  if (b) { (S as any)[b.dataset.k!] = b.dataset.id; drawPhoto(); context(); return; }
+  const open = t.closest("[data-open]") as HTMLElement | null;
+  if (open) { const id = open.dataset.open!; if (id === "admin") show("admin"); else if (id === "photography") { show("photo"); drawPhoto(); } return; }
+  if (t.closest("[data-go]")) return show("home");
+  const lg = t.closest("[data-lang]") as HTMLElement | null; if (lg) { S.lang = lg.dataset.lang as any; localStorage.setItem("bae_mcp_lang", S.lang); lang(); drawHome(); drawPhoto(); context(); return; }
+  const lv = t.closest("[data-level]") as HTMLElement | null; if (lv) { S.level = lv.dataset.level as any; localStorage.setItem("bae_mcp_level", S.level); lang(); context(); return; }
+  const pp = t.closest("[data-pp]") as HTMLElement | null; if (pp && !t.closest("#sheet")) return openPick(pp.dataset.tab!, +pp.dataset.pp!);
+  const rmp = t.closest("[data-rmp]") as HTMLElement | null; if (rmp) { const people = [...(S.card.people || [])]; people.splice(+rmp.dataset.rmp!, 1); return setCard({ people }); }
+  const rmr = t.closest("[data-rmr]") as HTMLElement | null; if (rmr) { const refs = [...(S.card.refs || [])]; refs.splice(+rmr.dataset.rmr!, 1); return setCard({ refs }); }
+  const row = t.closest("[data-row]") as HTMLElement | null;
+  if (row) { const k = row.dataset.row!; if (k === "camera") return openPick("angles", 0);
+    const v = prompt(T(k), (S.card as any)[k] || ""); if (v !== null) setCard({ [k]: v.trim() } as any); return; }
+  const n = t.closest("[data-n]") as HTMLElement | null; if (n) return setCard({ count: +n.dataset.n! });
+  const st = t.closest("[data-set]") as HTMLElement | null; if (st) return setCard({ setting: st.dataset.set });
   const a = t.closest("a[data-link]") as HTMLAnchorElement | null;
   if (a) { e.preventDefault(); try { await app.openLink({ url: a.href }); } catch { /* host refused */ } return; }
   const fb = t.closest("[data-fb]") as HTMLElement | null;
-  if (fb) {
-    const r = S.results[+fb.dataset.i!]; const verdict = fb.dataset.fb!;
-    const why = verdict === "rejected" ? (prompt("What is not right? (it helps the next picture)") || "") : "";
+  if (fb) { const r = S.results[+fb.dataset.i!]; const verdict = fb.dataset.fb!;
+    const why = verdict === "rejected" ? (prompt(S.lang === "ar" ? "شو المش مزبوط؟ (بيساعد بالصورة الجاية)" : "What is not right? (it helps the next picture)") || "") : "";
     await app.callServerTool({ name: "bae_studio_feedback", arguments: { verdict, why, prompt: r?.prompt || "" } }).catch(() => {});
-    say(verdict === "liked" ? "Saved: the studio will remember you liked this." : "Saved: the studio will avoid this next time.", "ok");
-  }
+    say(verdict === "liked" ? (S.lang === "ar" ? "انحفظ: رح أتذكر إنها عجبتك." : "Saved: the studio will remember you liked this.") : (S.lang === "ar" ? "انحفظ: رح أتجنب هاد المرة الجاية." : "Saved: the studio will avoid this next time."), "ok"); }
 });
-for (const id of ["model", "setting", "aspect"]) $(id).addEventListener("change", e => { (S as any)[id] = (e.target as HTMLSelectElement).value; context(); });
+$("aspect").addEventListener("change", e => setCard({ aspect: (e.target as HTMLSelectElement).value }));
+$("model").addEventListener("change", e => setCard({ model: (e.target as HTMLSelectElement).value }));
+$("theme").addEventListener("click", () => { S.theme = (S.theme || S.hostTheme) === "dark" ? "light" : "dark"; localStorage.setItem("bae_mcp_theme", S.theme); theme(); });
 
-function context() {
-  if (!S.session) return;
-  app.updateModelContext({ structuredContent: { bae_studio: { session: S.session, character: S.ch, outfit: S.of, model: S.model, setting: S.setting, aspect: S.aspect, brief: S.brief } } }).catch(() => {});
-}
-
-// Talking: with sampling the art director answers inside the studio; without it the words become the scene
-const AD = `You are the art director of Bank al Etihad's photo studio (Jordan). Talk in the user's language, short and warm.
-Help the user describe ONE photograph: a real, candid moment, people never look at the camera, modern and calm place, Jordanian people.
-Never invent bank products. Ask at most one short question when something important is missing. When the scene is clear, give it.
-Reply ONLY as JSON: {"say":"<what you tell the user>","scene":"<one English sentence describing the photo, or empty>"}`;
-async function send() {
-  const ta = $("say") as HTMLTextAreaElement; const text = ta.value.trim(); if (!text) return;
-  ta.value = ""; S.talk.push({ r: "u", t: text }); drawPhoto();
-  if (!S.sampling) {
-    S.brief = text; S.talk.push({ r: "a", t: "Got it. Check the summary below, pick the person and the clothes, then press Create picture." }); drawPhoto(); context(); return;
-  }
-  try {
-    const r: any = await app.createSamplingMessage({
-      systemPrompt: AD, maxTokens: 500,
-      messages: S.talk.slice(-10).map(m => ({ role: m.r === "u" ? "user" : "assistant", content: { type: "text", text: m.t } })) as any,
-    });
-    const raw = (Array.isArray(r.content) ? r.content.find((c: any) => c.type === "text")?.text : r.content?.text) || "";
-    let j: any = {}; try { j = JSON.parse(raw.replace(/^[^{]*/, "").replace(/[^}]*$/, "")); } catch { j = { say: raw }; }
-    S.talk.push({ r: "a", t: j.say || "…" }); if (j.scene) S.brief = j.scene;
-  } catch {
-    S.sampling = false; mode(); S.brief = text;
-    S.talk.push({ r: "a", t: "Got it. Check the summary below, then press Create picture." });
-  }
-  drawPhoto(); context();
-}
-$("send").addEventListener("click", send);
-$("say").addEventListener("keydown", e => { if ((e as KeyboardEvent).key === "Enter" && !(e as KeyboardEvent).shiftKey) { e.preventDefault(); send(); } });
-function mode() {
-  $("mode").textContent = S.sampling
-    ? "The art director answers here. When the scene is clear, press Create picture: Claude makes it with your Magnific account."
-    : "Write the scene here. When you press Create picture, the request appears in Claude's message box: press send there once, and Claude makes the picture with your Magnific account.";
-}
-
+// ---------------- Create: one message to the host's model, then wait for the result board
 $("create").addEventListener("click", async () => {
-  S.busy = true; drawPhoto(); say("Sent to Claude. If Claude shows the request in its message box, press send there.");
-  const msg = `BAE Studio request. Call bae_studio_brief_pack with session "${S.session}", brief "${S.brief.replace(/"/g, "'")}", character_id "${S.ch}", outfit_id "${S.of}", model "${S.model}", setting "${S.setting}", aspect "${S.aspect}", then follow its steps exactly.`;
+  if (!(S.card.people || []).length || !S.card.scene) return say(T("needpeople"), "warn");
+  S.busy = true; drawPhoto(); say(T("sent"));
+  const msg = S.lang === "ar"
+    ? `اعمل الصورة هلأ. (BAE Studio session ${S.session}: call bae_studio_brief_pack with this session and follow its steps exactly.)`
+    : `Make the picture now. (BAE Studio session ${S.session}: call bae_studio_brief_pack with this session and follow its steps exactly.)`;
   try { await app.sendMessage({ role: "user", content: [{ type: "text", text: msg }] }); poll(); }
-  catch (err: any) { S.busy = false; drawPhoto(); say("Claude did not accept the request: " + (err?.message || err), "warn"); }
+  catch (err: any) { S.busy = false; drawPhoto(); say(String(err?.message || err), "warn"); }
 });
 async function poll() {
   clearTimeout(S.timer); if (!S.session) return;
@@ -125,70 +204,107 @@ async function poll() {
     const r = await app.callServerTool({ name: "bae_studio_poll", arguments: { session: S.session, after: S.after } });
     for (const e of ((r.structuredContent as any)?.events || []) as any[]) {
       S.after = Math.max(S.after, e.t);
-      if (e.kind === "status") say(e.data.text + "…");
-      if (e.kind === "result") { S.results.unshift(e.data); S.busy = false; say(e.data.images.length ? "Done. The picture is below." : "Claude reported a problem.", e.data.images.length ? "ok" : "warn"); }
+      if (e.kind === "card") { S.card = e.data.card; if (e.data.say) say(e.data.say); }
+      if (e.kind === "status") { S.busy = true; say(T("waiting")); }
+      if (e.kind === "result") { S.results.unshift(e.data); S.busy = false; say(e.data.images.length ? T("donepic") : T("problem"), e.data.images.length ? "ok" : "warn"); }
     }
     drawPhoto();
   } catch { /* keep polling */ }
-  S.timer = setTimeout(poll, S.busy ? 2500 : 10000);
+  S.timer = setTimeout(poll, S.busy ? 2500 : 4000);
 }
 
 // ---------------- Admin (super admin only; the server refuses everyone else)
 async function admin(args: any) {
-  const r = await app.callServerTool({ name: "bae_admin_users", arguments: args });
-  const sc: any = r.structuredContent || {}; $("aerr").textContent = sc.error || "";
-  if (sc.users) { S.users = sc.users; drawUsers(); } return sc;
+  const r = await app.callServerTool({ name: "bae_admin_users", arguments: args }); const sc: any = r.structuredContent || {};
+  $("aerr").textContent = sc.error || ""; if (sc.users) { S.users = sc.users; drawUsers(); } return sc;
 }
-async function loadAdmin() { await admin({ action: "list" }); await notes({ action: "list" }); drawNewSecs(); }
-function secBoxes(sel: string[], attrs: string, disabled = false) {
-  return `<div class="secs">${S.all.map(s => `<label><input type="checkbox" value="${s.id}" ${attrs}${sel.includes(s.id) ? " checked" : ""}${disabled ? " disabled" : ""}>${esc(s.name)}</label>`).join("")}</div>`;
-}
+async function loadAdmin() { await admin({ action: "list" }); await notes({ action: "list" }); drawNewSecs(); await lib({ action: "list" }); }
+const secBoxes = (sel: string[], attrs: string, disabled = false) => `<div class="secs">${S.all.map(s => `<label><input type="checkbox" value="${s.id}" ${attrs}${sel.includes(s.id) ? " checked" : ""}${disabled ? " disabled" : ""}>${esc(s.name)}</label>`).join("")}</div>`;
 function drawUsers() {
-  $("users").innerHTML = S.users.map(u => `<tr data-uid="${esc(u.id)}">
-    <td>${esc(u.username)}${u.role === "super" ? ' <span class="chip">super admin</span>' : ""}<br><small style="color:var(--ink-med)">${u.last_login ? "last sign-in " + new Date(u.last_login).toLocaleDateString() : "never signed in"}</small></td>
-    <td>${secBoxes(u.sections, 'data-sec', u.role === "super")}</td>
-    <td>${u.role === "super" ? "On" : `<label><input type="checkbox" data-active ${u.active ? "checked" : ""}> On</label>`}</td>
-    <td>${u.role === "super" ? `<button class="ghost" type="button" data-pw>New password</button>` : `<button class="ghost" type="button" data-pw>New password</button> <button class="ghost" type="button" data-del>Delete</button>`}</td></tr>`).join("");
+  $("users").innerHTML = S.users.map(u => `<tr data-uid="${esc(u.id)}"><td>${esc(u.username)}${u.role === "super" ? ' <span class="chip">super admin</span>' : ""}<br><small style="color:var(--ink-med)">${u.last_login ? "last sign-in " + new Date(u.last_login).toLocaleDateString() : "never signed in"}</small></td>
+    <td>${secBoxes(u.sections, "data-sec", u.role === "super")}</td><td>${u.role === "super" ? "On" : `<label><input type="checkbox" data-active ${u.active ? "checked" : ""}> On</label>`}</td>
+    <td><button class="ghost" type="button" data-pw>New password</button>${u.role === "super" ? "" : ` <button class="ghost" type="button" data-del>Delete</button>`}</td></tr>`).join("");
 }
-function drawNewSecs() { $("nsecs").innerHTML = secBoxes(["photography"], "data-nsec"); }
-$("users").addEventListener("change", async e => {
+const drawNewSecs = () => { $("nsecs").innerHTML = secBoxes(["photography"], "data-nsec"); };
+$("users").addEventListener("change", e => {
   const tr = (e.target as HTMLElement).closest("tr")!; const id = tr.dataset.uid!;
   if ((e.target as HTMLElement).matches("[data-active]")) return admin({ action: "update", id, active: (e.target as HTMLInputElement).checked });
-  const sections = [...tr.querySelectorAll<HTMLInputElement>("[data-sec]:checked")].map(x => x.value);
-  admin({ action: "update", id, sections });
+  admin({ action: "update", id, sections: [...tr.querySelectorAll<HTMLInputElement>("[data-sec]:checked")].map(x => x.value) });
 });
 $("users").addEventListener("click", async e => {
   const t = e.target as HTMLElement; const tr = t.closest("tr"); if (!tr) return; const id = tr.dataset.uid!;
-  if (t.matches("[data-pw]")) { const p = prompt("New password (10 characters or more):"); if (p) { await admin({ action: "update", id, password: p }); if (!$("aerr").textContent) alertOk("Password changed."); } }
+  if (t.matches("[data-pw]")) { const p = prompt("New password (10 characters or more):"); if (p) { await admin({ action: "update", id, password: p }); if (!$("aerr").textContent) okMsg("Password changed."); } }
   if (t.matches("[data-del]") && confirm("Delete this account? The person can no longer sign in.")) admin({ action: "delete", id });
 });
-function alertOk(t: string) { $("aerr").textContent = t; ($("aerr") as HTMLElement).style.color = "var(--teal-dark)"; setTimeout(() => { $("aerr").textContent = ""; ($("aerr") as HTMLElement).style.color = ""; }, 3000); }
+function okMsg(t: string) { const el = $("aerr") as HTMLElement; el.textContent = t; el.style.color = "var(--teal-dark)"; setTimeout(() => { el.textContent = ""; el.style.color = ""; }, 3000); }
 $("ncreate").addEventListener("click", async () => {
   const username = ($("nu") as HTMLInputElement).value, password = ($("np") as HTMLInputElement).value;
   const sections = [...document.querySelectorAll<HTMLInputElement>("[data-nsec]:checked")].map(x => x.value);
   const r = await admin({ action: "create", username, password, sections });
-  if (!r.error) { ($("nu") as HTMLInputElement).value = ""; ($("np") as HTMLInputElement).value = ""; alertOk("Account created."); }
+  if (!r.error) { ($("nu") as HTMLInputElement).value = ""; ($("np") as HTMLInputElement).value = ""; okMsg("Account created."); }
 });
 async function notes(args: any) {
-  const r = await app.callServerTool({ name: "bae_admin_notes", arguments: args });
-  const list = ((r.structuredContent as any)?.notes || []) as any[];
-  $("notes").innerHTML = list.length ? list.map(n => `<li><span style="flex:1">${esc(n.text)}</span>${S.user.role === "super" ? `<button class="ghost" type="button" data-rm="${esc(n.id)}">Remove</button>` : ""}</li>`).join("") : `<li><span>No team notes yet.</span></li>`;
+  const r = await app.callServerTool({ name: "bae_admin_notes", arguments: args }); const list = ((r.structuredContent as any)?.notes || []) as any[];
+  $("notes").innerHTML = list.length ? list.map(n => `<li><span style="flex:1" dir="auto">${esc(n.text)}</span><button class="ghost" type="button" data-rm="${esc(n.id)}">Remove</button></li>`).join("") : `<li><span>No team notes yet.</span></li>`;
 }
-$("addnote").addEventListener("click", async () => { const t = ($("note") as HTMLTextAreaElement).value.trim(); if (!t) return; ($("note") as HTMLTextAreaElement).value = ""; await notes({ action: "add", text: t }); });
+$("addnote").addEventListener("click", async () => { const el = $("note") as HTMLInputElement; const t = el.value.trim(); if (!t) return; el.value = ""; await notes({ action: "add", text: t }); });
 $("notes").addEventListener("click", e => { const b = (e.target as HTMLElement).closest("[data-rm]") as HTMLElement | null; if (b) notes({ action: "remove", id: b.dataset.rm }); });
 
-// ---------------- connect
+// Library: list, upload (in chunks, with a small preview made here), rename, remove
+async function lib(args: any) {
+  const r = await app.callServerTool({ name: "bae_admin_library", arguments: args }); const sc: any = r.structuredContent || {};
+  if (sc.error) $("libstatus").textContent = sc.error; if (sc.library) { S.lib = sc.library; drawLib(); } return sc;
+}
+function drawLib() {
+  if (!S.lib) return; const list = S.libKind === "character" ? S.lib.characters : S.lib.outfits;
+  $("libgrid").innerHTML = list.map(i => `<div class="libitem"><img src="${esc(i.thumb)}" alt="" loading="lazy"><div><span dir="auto">${esc(i.name)}<br><small style="color:var(--ink-med)">${esc(i.cat)}</small></span>
+    <span>${i.builtin ? "" : `<button class="mini" type="button" data-ren="${esc(i.id)}">Rename</button>`}<button class="mini" type="button" data-lrm="${esc(i.id)}">Remove</button></span></div></div>`).join("");
+  document.querySelectorAll<HTMLElement>("[data-lk]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lk === S.libKind)));
+}
+document.addEventListener("click", async e => {
+  const t = e.target as HTMLElement;
+  const k = t.closest("[data-lk]") as HTMLElement | null; if (k) { S.libKind = k.dataset.lk!; drawLib(); return; }
+  const rm = t.closest("[data-lrm]") as HTMLElement | null; if (rm && confirm("Remove it from the library? Pictures already made are not touched.")) { await lib({ action: "delete", id: rm.dataset.lrm }); return; }
+  const rn = t.closest("[data-ren]") as HTMLElement | null; if (rn) { const v = prompt("New name:"); if (v) await lib({ action: "update", id: rn.dataset.ren, name: v.trim() }); }
+});
+const b64 = (buf: ArrayBuffer) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+async function thumbOf(file: File) {
+  const bmp = await createImageBitmap(file); const w = 480, h = Math.round(bmp.height * w / bmp.width);
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h; cv.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+  return new Promise<Blob>(r => cv.toBlob(b => r(b!), "image/jpeg", .82));
+}
+async function sendParts(id: string, which: string, data: string) {
+  const size = 600000, n = Math.ceil(data.length / size);
+  for (let i = 0; i < n; i++) await lib({ action: "chunk", id, which, n: i, data: data.slice(i * size, (i + 1) * size) });
+  return n;
+}
+$("libfile").addEventListener("change", async e => {
+  const files = [...((e.target as HTMLInputElement).files || [])]; const cat = ($("libcat") as unknown as HTMLSelectElement).value; let k = 0;
+  for (const f of files) {
+    k++; $("libstatus").textContent = `Uploading ${k} of ${files.length}…`;
+    try {
+      const { id } = await lib({ action: "begin" });
+      const parts = await sendParts(id, "i", b64(await f.arrayBuffer())), tparts = await sendParts(id, "t", b64(await (await thumbOf(f)).arrayBuffer()));
+      const name = f.name.replace(/\.[a-z]+$/i, "").replace(/[-_]+/g, " ").trim();
+      await lib({ action: "finish", id, parts, tparts, mime: f.type, kind: S.libKind, name, cat });
+    } catch (err: any) { $("libstatus").textContent = "Could not upload " + f.name + ": " + (err?.message || err); return; }
+  }
+  $("libstatus").textContent = files.length ? `Added ${files.length}.` : ""; (e.target as HTMLInputElement).value = "";
+});
+
+// ---------------- connect to the host
+$("home").addEventListener("click", () => show("home"));
 $("full").addEventListener("click", async () => { try { await app.requestDisplayMode({ mode: "fullscreen" }); } catch { /* not offered */ } });
 app.ontoolresult = r => {
   const sc = r.structuredContent as any; if (!sc?.session) return;
-  S.session = sc.session; S.lib = sc.library; S.user = sc.user; S.sections = sc.sections || []; S.all = sc.all_sections || [];
-  S.ch = S.lib!.characters[0]?.id || ""; S.of = S.lib!.outfits[0]?.id || "";
-  if (sc.brief) { S.brief = sc.brief; S.talk.push({ r: "u", t: sc.brief }); }
-  drawHome(); drawPhoto(); context(); poll();
+  S.session = sc.session; S.lib = sc.library; S.user = sc.user; S.sections = sc.sections || []; S.all = sc.all_sections || []; S.card = sc.card || {};
+  drawHome(); drawPhoto(); lang(); context(); poll();
+  if (sc.brief && S.sections.includes("photography")) show("photo");
 };
-app.onhostcontextchanged = (c: McpUiHostContext) => { if (c.theme) applyDocumentTheme(c.theme); };
+const safe = (c?: McpUiHostContext) => { const b = (c as any)?.safeAreaInsets?.bottom; if (typeof b === "number") document.body.style.setProperty("--safe-bottom", Math.max(120, b + 24) + "px"); };
+app.onhostcontextchanged = (c: McpUiHostContext) => { if (c.theme) { S.hostTheme = c.theme; theme(); } safe(c); };
 app.onerror = console.error;
+lang(); theme();
 await app.connect();
-const hc = app.getHostContext(); if (hc?.theme) applyDocumentTheme(hc.theme);
+const hc = app.getHostContext(); if (hc?.theme) { S.hostTheme = hc.theme; theme(); } safe(hc);
 $("full").hidden = !hc?.availableDisplayModes?.includes?.("fullscreen");
-S.sampling = !!app.getHostCapabilities()?.sampling; mode();

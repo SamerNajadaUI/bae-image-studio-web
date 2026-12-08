@@ -2,11 +2,16 @@
 // official basic-host (which has no sign-in) can render the view. ?as=photo signs in as a photography-only user.
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createServer, ensureTables, type Env } from "../src/server";
+import { verify, serveCustom } from "../src/lib";
 import { ensureUserTables, getUser, createUser, listUsers } from "../src/auth";
 export default {
   async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
-    if (url.pathname.startsWith("/lib/") && env.ASSETS) return env.ASSETS.fetch(req);
+    if (url.pathname.startsWith("/lib/")) {
+      const file = url.pathname.slice(1);
+      if (!(await verify(env, file, url.searchParams.get("e"), url.searchParams.get("s")))) return new Response("expired", { status: 403 });
+      return (await serveCustom(env, file)) || env.ASSETS!.fetch(new Request(url.origin + "/" + file));
+    }
     await ensureTables(env.DB); await ensureUserTables(env.DB);
     let users = await listUsers(env.DB);
     if (!users.length) { await createUser(env.DB, "test-admin", "test-password-123", "super", []); await createUser(env.DB, "test-photo", "test-password-123", "user", ["photography"]); users = await listUsers(env.DB); }
